@@ -1,0 +1,213 @@
+[
+    {
+        "id": "c0ffee0000000200",
+        "type": "tab",
+        "label": "msg queue: one at a time",
+        "disabled": false,
+        "info": "Work through stored messages one after the other.\n\nA finished job asks the queue for the next message."
+    },
+    {
+        "id": "c0ffee0000000210",
+        "type": "comment",
+        "z": "c0ffee0000000200",
+        "name": "Jobs are stored. Each finished job releases the next one.",
+        "info": "The delay node stands for the work that is done with a message, for example an HTTP request.\n\nWhen it has finished, the change node sends the number 1 to a control node. If a job is waiting it is released at once; if not, the next job that arrives is passed straight through.",
+        "x": 270,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "c0ffee0000000202",
+        "type": "inject",
+        "z": "c0ffee0000000200",
+        "name": "new job",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 140,
+        "y": 120,
+        "wires": [
+            [
+                "c0ffee0000000201"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000201",
+        "type": "msg-queue",
+        "z": "c0ffee0000000200",
+        "name": "jobs",
+        "x": 310,
+        "y": 120,
+        "wires": [
+            [
+                "c0ffee0000000203"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000203",
+        "type": "delay",
+        "z": "c0ffee0000000200",
+        "name": "work (3 s)",
+        "pauseType": "delay",
+        "timeout": "3",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 490,
+        "y": 120,
+        "wires": [
+            [
+                "c0ffee0000000204",
+                "c0ffee0000000205"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000204",
+        "type": "debug",
+        "z": "c0ffee0000000200",
+        "name": "job done",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 680,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "c0ffee0000000205",
+        "type": "change",
+        "z": "c0ffee0000000200",
+        "name": "next one",
+        "rules": [
+            {
+                "t": "set",
+                "p": "payload",
+                "pt": "msg",
+                "to": "1",
+                "tot": "num"
+            }
+        ],
+        "action": "",
+        "property": "",
+        "from": "",
+        "to": "",
+        "reg": false,
+        "x": 680,
+        "y": 160,
+        "wires": [
+            [
+                "c0ffee0000000206"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000206",
+        "type": "msg-queue control",
+        "z": "c0ffee0000000200",
+        "name": "after each job",
+        "queue": "c0ffee0000000201",
+        "x": 880,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "c0ffee0000000211",
+        "type": "comment",
+        "z": "c0ffee0000000200",
+        "name": "Start, and empty the queue, with a second control node",
+        "info": "\"start\" releases the first job. It also fires by itself one second after Node-RED has started: a job that was being worked on when Node-RED stopped cannot ask for the next one, so the work would otherwise stand still after a restart.\n\n\"empty the queue\" discards all waiting jobs.",
+        "x": 250,
+        "y": 240,
+        "wires": []
+    },
+    {
+        "id": "c0ffee0000000207",
+        "type": "inject",
+        "z": "c0ffee0000000200",
+        "name": "start (also at startup)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 1,
+        "topic": "",
+        "payload": "1",
+        "payloadType": "num",
+        "x": 170,
+        "y": 300,
+        "wires": [
+            [
+                "c0ffee0000000209"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000208",
+        "type": "inject",
+        "z": "c0ffee0000000200",
+        "name": "empty the queue",
+        "props": [
+            {
+                "p": "reset",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 160,
+        "y": 340,
+        "wires": [
+            [
+                "c0ffee0000000209"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000209",
+        "type": "msg-queue control",
+        "z": "c0ffee0000000200",
+        "name": "operator",
+        "queue": "c0ffee0000000201",
+        "x": 420,
+        "y": 320,
+        "wires": []
+    }
+]

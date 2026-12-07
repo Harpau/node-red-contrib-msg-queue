@@ -1,0 +1,95 @@
+<script type="text/html" data-help-name="msg-queue">
+  <p>
+    Stores incoming messages on disk and sends them on only when a
+    <code>msg queue control</code> node asks for them. Stored messages survive a
+    restart of Node-RED and of the machine it runs on.
+  </p>
+
+  <h3>Inputs</h3>
+  <dl class="message-properties">
+    <dt>any message</dt>
+    <dd>
+      Every message is taken as it is. No property has a special meaning for
+      this node.
+    </dd>
+  </dl>
+
+  <h3>Outputs</h3>
+  <dl class="message-properties">
+    <dt>released message</dt>
+    <dd>
+      The messages in the order in which they arrived, with all their properties
+      and their original <code>_msgid</code>.
+    </dd>
+  </dl>
+
+  <h3>Details</h3>
+  <p>
+    The node keeps a <i>release count</i>: the number of messages it may still
+    send. A new queue starts with 0 and therefore only stores. A
+    <code>msg queue control</code> node that points to this queue sets the count
+    with a number in <code>msg.payload</code>:
+  </p>
+  <ul>
+    <li>
+      If at least that many messages are stored, the oldest ones are sent at
+      once.
+    </li>
+    <li>
+      If fewer are stored, all of them are sent, and the next messages that
+      arrive are passed straight through until the count is reached.
+    </li>
+    <li>
+      A new number replaces what is left of the previous one.
+      <code>0</code> stops the release immediately.
+    </li>
+  </ul>
+  <p>
+    Any number of control nodes can point to the same queue. A control message
+    with <code>msg.reset</code> discards all stored messages.
+  </p>
+
+  <h4>What survives a restart</h4>
+  <p>
+    The stored messages and the remaining release count. Both are written to
+    <code>msg-queue/&lt;node id&gt;</code> in the Node-RED user directory. Set
+    <code>msgQueueDir</code> in <code>settings.js</code> to use another base
+    directory. A deploy, a restart of Node-RED, a reboot and a crash of the
+    Node-RED process do not lose stored messages, and a message that has left
+    the node is not sent a second time.
+  </p>
+  <p>
+    After a power failure or a crash of the operating system, the changes of
+    the last moments may be missing: a message that arrived just before, or
+    the note that a message has already been sent, in which case that message
+    is sent again after the restart.
+  </p>
+
+  <h4>What is stored</h4>
+  <p>
+    The whole message, including Buffers, Dates, typed arrays, Maps, Sets and
+    <code>undefined</code> values. Parts that cannot exist outside the running
+    process are removed before the message is stored and named in a warning:
+    functions and the <code>req</code> and <code>res</code> objects of an HTTP
+    request, for example. Objects of your own classes come back as plain
+    objects. A message that is passed straight through is not stored and is
+    handed on untouched.
+  </p>
+
+  <h4>Status and completion</h4>
+  <p>
+    The status shows how many messages are stored and how many are still to be
+    released. A <code>complete</code> node fires for a stored message once it
+    is safely on disk. If a message cannot be stored, for example because the
+    disk is full, the node reports an error that a <code>catch</code> node
+    receives together with the message.
+  </p>
+
+  <h4>Deleting the node</h4>
+  <p>
+    The stored messages belong to the node. Disabling the node or its flow
+    keeps them. If the node is deleted while messages are stored, they stay on
+    disk and a warning names the directory; an empty queue leaves nothing
+    behind.
+  </p>
+</script>

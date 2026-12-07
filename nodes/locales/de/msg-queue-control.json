@@ -1,0 +1,21 @@
+{
+  "msg-queue-control": {
+    "label": {
+      "queue": "Queue",
+      "select": "Node „msg queue“ auswählen",
+      "missing": "fehlender Node (__id__)",
+      "none": "Es gibt noch keinen Node „msg queue“ zur Auswahl. Zuerst einen in einen Flow einfügen.",
+      "control-of": "Steuerung: __name__"
+    },
+    "tip": "<code>msg.payload</code> = Anzahl der Nachrichten, die die Queue ausgibt. Eine neue Zahl ersetzt die bisherige, <code>0</code> stoppt die Ausgabe. Eine Nachricht mit <code>msg.reset</code> leert die Queue.",
+    "status": {
+      "no-queue": "Queue nicht gefunden",
+      "count": "__count__ ausgeben",
+      "reset": "Queue geleert"
+    },
+    "errors": {
+      "no-queue": "Der ausgewählte Node „msg queue“ existiert nicht oder ist deaktiviert",
+      "invalid-payload": "msg.payload muss eine ganze Zahl ab 0 sein, ist aber __payload__"
+    }
+  }
+}

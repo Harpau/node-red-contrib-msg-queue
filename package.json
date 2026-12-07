@@ -1,0 +1,53 @@
+{
+  "name": "@compeso/node-red-contrib-msg-queue",
+  "version": "0.1.0",
+  "description": "Persistent message queue for Node-RED that releases a counted number of messages on demand.",
+  "license": "MIT",
+  "author": "Harald Paulus",
+  "type": "commonjs",
+  "files": [
+    "examples",
+    "lib",
+    "nodes",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "test:e2e": "node e2e/run.js",
+    "dev": "node e2e/dev.js",
+    "pack:check": "npm pack --dry-run"
+  },
+  "keywords": [
+    "node-red",
+    "queue",
+    "persistent",
+    "durable",
+    "buffer",
+    "gate",
+    "flow-control",
+    "backpressure"
+  ],
+  "engines": {
+    "node": ">=22.0.0",
+    "node-red": ">=4.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Harpau/node-red-contrib-msg-queue.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Harpau/node-red-contrib-msg-queue/issues"
+  },
+  "homepage": "https://github.com/Harpau/node-red-contrib-msg-queue#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "node-red": {
+    "version": ">=4.0.0",
+    "nodes": {
+      "msg-queue": "nodes/msg-queue.js",
+      "msg-queue control": "nodes/msg-queue-control.js"
+    }
+  }
+}

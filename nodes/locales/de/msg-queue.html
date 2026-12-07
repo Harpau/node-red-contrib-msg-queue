@@ -1,0 +1,103 @@
+<script type="text/html" data-help-name="msg-queue">
+  <p>
+    Speichert eingehende Nachrichten auf dem Datenträger und gibt sie erst
+    weiter, wenn ein Node <code>msg queue control</code> sie anfordert.
+    Gespeicherte Nachrichten überstehen einen Neustart von Node-RED und des
+    Rechners, auf dem Node-RED läuft.
+  </p>
+
+  <h3>Eingänge</h3>
+  <dl class="message-properties">
+    <dt>beliebige Nachricht</dt>
+    <dd>
+      Jede Nachricht wird unverändert übernommen. Keine Eigenschaft hat für
+      diesen Node eine besondere Bedeutung.
+    </dd>
+  </dl>
+
+  <h3>Ausgänge</h3>
+  <dl class="message-properties">
+    <dt>freigegebene Nachricht</dt>
+    <dd>
+      Die Nachrichten in der Reihenfolge ihres Eintreffens, mit allen
+      Eigenschaften und ihrer ursprünglichen <code>_msgid</code>.
+    </dd>
+  </dl>
+
+  <h3>Details</h3>
+  <p>
+    Der Node führt eine <i>Ausgabe-Anzahl</i>: die Zahl der Nachrichten, die er
+    noch senden darf. Eine neue Queue beginnt mit 0 und speichert daher nur.
+    Ein Node <code>msg queue control</code>, der auf diese Queue verweist,
+    setzt die Anzahl mit einer Zahl in <code>msg.payload</code>:
+  </p>
+  <ul>
+    <li>
+      Sind mindestens so viele Nachrichten gespeichert, werden die ältesten
+      sofort gesendet.
+    </li>
+    <li>
+      Sind weniger gespeichert, werden alle gesendet, und die nächsten
+      eintreffenden Nachrichten werden direkt durchgeleitet, bis die Anzahl
+      erreicht ist.
+    </li>
+    <li>
+      Eine neue Zahl ersetzt den Rest der bisherigen. <code>0</code> stoppt die
+      Ausgabe sofort.
+    </li>
+  </ul>
+  <p>
+    Beliebig viele Steuerungs-Nodes können auf dieselbe Queue verweisen. Eine
+    Steuernachricht mit <code>msg.reset</code> verwirft alle gespeicherten
+    Nachrichten.
+  </p>
+
+  <h4>Was einen Neustart übersteht</h4>
+  <p>
+    Die gespeicherten Nachrichten und die verbleibende Ausgabe-Anzahl. Beides
+    liegt unter <code>msg-queue/&lt;Node-ID&gt;</code> im
+    Node-RED-Benutzerverzeichnis. Mit <code>msgQueueDir</code> in
+    <code>settings.js</code> lässt sich ein anderes Basisverzeichnis festlegen.
+    Ein Deploy, ein Neustart von Node-RED, ein Neustart des Rechners und ein
+    Absturz des Node-RED-Prozesses verlieren keine gespeicherten Nachrichten,
+    und eine Nachricht, die den Node verlassen hat, wird kein zweites Mal
+    gesendet.
+  </p>
+  <p>
+    Nach einem Stromausfall oder einem Absturz des Betriebssystems können die
+    Änderungen der letzten Augenblicke fehlen: eine unmittelbar zuvor
+    eingetroffene Nachricht oder der Vermerk, dass eine Nachricht bereits
+    gesendet wurde. Im zweiten Fall wird diese Nachricht nach dem Neustart
+    erneut gesendet.
+  </p>
+
+  <h4>Was gespeichert wird</h4>
+  <p>
+    Die gesamte Nachricht, einschließlich Buffern, Datumswerten, typisierten
+    Arrays, Maps, Sets und <code>undefined</code>-Werten. Teile, die außerhalb
+    des laufenden Prozesses nicht existieren können, werden vor dem Speichern
+    entfernt und in einer Warnung genannt, zum Beispiel Funktionen sowie die
+    Objekte <code>req</code> und <code>res</code> einer HTTP-Anfrage. Objekte
+    eigener Klassen kommen als einfache Objekte zurück. Eine direkt
+    durchgeleitete Nachricht wird nicht gespeichert und unverändert
+    weitergegeben.
+  </p>
+
+  <h4>Status und Abschluss</h4>
+  <p>
+    Der Status zeigt, wie viele Nachrichten gespeichert sind und wie viele noch
+    ausgegeben werden. Ein Node <code>complete</code> löst für eine
+    gespeicherte Nachricht aus, sobald sie sicher auf dem Datenträger liegt.
+    Lässt sich eine Nachricht nicht speichern, etwa weil der Datenträger voll
+    ist, meldet der Node einen Fehler, den ein Node <code>catch</code> zusammen
+    mit der Nachricht erhält.
+  </p>
+
+  <h4>Löschen des Nodes</h4>
+  <p>
+    Die gespeicherten Nachrichten gehören zum Node. Wird der Node oder sein
+    Flow deaktiviert, bleiben sie erhalten. Wird der Node gelöscht, während
+    Nachrichten gespeichert sind, bleiben sie auf dem Datenträger, und eine
+    Warnung nennt das Verzeichnis. Eine leere Queue hinterlässt nichts.
+  </p>
+</script>

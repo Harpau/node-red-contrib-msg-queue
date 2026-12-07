@@ -1,0 +1,230 @@
+[
+    {
+        "id": "c0ffee0000000100",
+        "type": "tab",
+        "label": "msg queue: basics",
+        "disabled": false,
+        "info": "Store messages and release a counted number of them.\n\nSee the comment nodes on the flow."
+    },
+    {
+        "id": "c0ffee0000000110",
+        "type": "comment",
+        "z": "c0ffee0000000100",
+        "name": "1. Click \"message\" a few times: the queue stores them (see its status)",
+        "info": "",
+        "x": 320,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "c0ffee0000000102",
+        "type": "inject",
+        "z": "c0ffee0000000100",
+        "name": "message",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 150,
+        "y": 120,
+        "wires": [
+            [
+                "c0ffee0000000101"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000101",
+        "type": "msg-queue",
+        "z": "c0ffee0000000100",
+        "name": "my queue",
+        "x": 360,
+        "y": 120,
+        "wires": [
+            [
+                "c0ffee0000000103"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000103",
+        "type": "debug",
+        "z": "c0ffee0000000100",
+        "name": "released",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 560,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "c0ffee0000000111",
+        "type": "comment",
+        "z": "c0ffee0000000100",
+        "name": "2. Release messages: the number replaces the previous one, 0 stops",
+        "info": "If the queue holds fewer messages than requested, the next messages that arrive are passed straight through until the number is reached.",
+        "x": 300,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "c0ffee0000000104",
+        "type": "inject",
+        "z": "c0ffee0000000100",
+        "name": "release 1",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "1",
+        "payloadType": "num",
+        "x": 150,
+        "y": 260,
+        "wires": [
+            [
+                "c0ffee0000000107"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000105",
+        "type": "inject",
+        "z": "c0ffee0000000100",
+        "name": "release 5",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "5",
+        "payloadType": "num",
+        "x": 150,
+        "y": 300,
+        "wires": [
+            [
+                "c0ffee0000000107"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000106",
+        "type": "inject",
+        "z": "c0ffee0000000100",
+        "name": "stop (0)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "0",
+        "payloadType": "num",
+        "x": 150,
+        "y": 340,
+        "wires": [
+            [
+                "c0ffee0000000107"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000107",
+        "type": "msg-queue control",
+        "z": "c0ffee0000000100",
+        "name": "",
+        "queue": "c0ffee0000000101",
+        "x": 390,
+        "y": 300,
+        "wires": []
+    },
+    {
+        "id": "c0ffee0000000112",
+        "type": "comment",
+        "z": "c0ffee0000000100",
+        "name": "3. A second control node for the same queue: empty it with msg.reset",
+        "info": "Any number of control nodes can point to one queue.",
+        "x": 310,
+        "y": 420,
+        "wires": []
+    },
+    {
+        "id": "c0ffee0000000108",
+        "type": "inject",
+        "z": "c0ffee0000000100",
+        "name": "empty the queue",
+        "props": [
+            {
+                "p": "reset",
+                "v": "true",
+                "vt": "bool"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 170,
+        "y": 480,
+        "wires": [
+            [
+                "c0ffee0000000109"
+            ]
+        ]
+    },
+    {
+        "id": "c0ffee0000000109",
+        "type": "msg-queue control",
+        "z": "c0ffee0000000100",
+        "name": "",
+        "queue": "c0ffee0000000101",
+        "x": 390,
+        "y": 480,
+        "wires": []
+    },
+    {
+        "id": "c0ffee0000000113",
+        "type": "comment",
+        "z": "c0ffee0000000100",
+        "name": "4. Restart Node-RED: stored messages and the remaining count are still there",
+        "info": "",
+        "x": 330,
+        "y": 560,
+        "wires": []
+    }
+]

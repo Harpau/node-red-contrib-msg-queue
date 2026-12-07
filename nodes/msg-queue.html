@@ -1,0 +1,72 @@
+<script type="text/javascript">
+  RED.nodes.registerType("msg-queue", {
+    category: "function",
+    color: "#E6E0F8",
+    defaults: {
+      name: { value: "" },
+    },
+    inputs: 1,
+    outputs: 1,
+    icon: "msg-queue.svg",
+    paletteLabel: "msg queue",
+    label: function () {
+      return this.name || "msg queue";
+    },
+    labelStyle: function () {
+      return this.name ? "node_label_italic" : "";
+    },
+    oneditprepare: function () {
+      const node = this;
+      const list = $("#node-input-msg-queue-controls").empty();
+      const controls = [];
+      RED.nodes.eachNode(function (candidate) {
+        if (candidate.type === "msg-queue control" && candidate.queue === node.id) {
+          controls.push(candidate);
+        }
+      });
+      if (controls.length === 0) {
+        $("<span>").css("color", "var(--red-ui-secondary-text-color, #888)").text(node._("msg-queue.label.no-controls")).appendTo(list);
+        return;
+      }
+      controls.forEach(function (control) {
+        const flow = RED.nodes.workspace(control.z) || RED.nodes.subflow(control.z);
+        const flowLabel = flow ? flow.label || flow.name || flow.id : "";
+        const row = $("<div>").css("line-height", "22px").appendTo(list);
+        $("<a>", { href: "#" })
+          .css("text-decoration", "underline")
+          .text(control.name || node._("msg-queue.label.unnamed-control"))
+          .on("click", function (event) {
+            event.preventDefault();
+            RED.view.reveal(control.id);
+          })
+          .appendTo(row);
+        // Unnamed control nodes are told apart by their id; other flows are named.
+        const details = [];
+        if (!control.name) {
+          details.push(control.id);
+        }
+        if (flowLabel !== "" && control.z !== node.z) {
+          details.push(flowLabel);
+        }
+        if (details.length > 0) {
+          $("<span>")
+            .css({ color: "var(--red-ui-secondary-text-color, #888)", "font-size": "0.9em", "margin-left": "6px" })
+            .text(details.join(", "))
+            .appendTo(row);
+        }
+      });
+    },
+  });
+</script>
+
+<script type="text/html" data-template-name="msg-queue">
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="node-red:common.label.name"></span></label>
+    <input type="text" id="node-input-name" data-i18n="[placeholder]node-red:common.label.name">
+  </div>
+  <div class="form-row">
+    <label><i class="fa fa-step-forward"></i> <span data-i18n="msg-queue.label.controls"></span></label>
+    <div id="node-input-msg-queue-controls" style="display: inline-block; width: 70%; vertical-align: top; padding-top: 6px;"></div>
+  </div>
+  <div class="form-tips" data-i18n="[html]msg-queue.tip"></div>
+</script>

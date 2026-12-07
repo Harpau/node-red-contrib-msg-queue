@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "node-red-dev",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["e2e/dev.js"],
+      "port": 1890
+    }
+  ]
+}

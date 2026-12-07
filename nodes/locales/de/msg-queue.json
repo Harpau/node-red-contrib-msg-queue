@@ -1,0 +1,36 @@
+{
+  "msg-queue": {
+    "label": {
+      "controls": "Steuerung",
+      "no-controls": "Noch kein Node „msg queue control“ verweist auf diese Queue.",
+      "unnamed-control": "msg queue control"
+    },
+    "tip": "Nachrichten werden auf dem Datenträger gespeichert und bleiben dort, bis ein Node <b>msg queue control</b> sie freigibt. Eine neue Queue gibt nichts aus, bis sie ihre erste Anzahl erhält.",
+    "status": {
+      "holding": "__queued__ gespeichert",
+      "releasing": "__queued__ gespeichert, gebe __remaining__ aus",
+      "passing": "leite nächste __remaining__ durch",
+      "storage-error": "Speicherfehler, __queued__ gespeichert",
+      "unavailable": "Speicher nicht verfügbar"
+    },
+    "log": {
+      "restored": "vom Datenträger wiederhergestellt: __queued__ gespeicherte Nachricht(en), noch __remaining__ auszugeben"
+    },
+    "warn": {
+      "dropped": "Diese Nachrichteneigenschaften lassen sich nicht speichern und wurden vor dem Einreihen entfernt: __properties__",
+      "recovered-torn": "Node-RED wurde nicht sauber beendet: __bytes__ Byte eines unvollständigen Schreibvorgangs wurden aus dem Queue-Journal verworfen",
+      "undeletable": "Die verbrauchte Queue-Datei __file__ konnte nicht gelöscht werden (__error__). Es wird erneut versucht.",
+      "orphaned": "Diese Queue wurde gelöscht, während sie noch __queued__ Nachricht(en) enthielt. Sie bleiben in __directory__ erhalten. Zum Verwerfen dieses Verzeichnis löschen."
+    },
+    "errors": {
+      "unavailable": "Der Queue-Speicher in __directory__ kann nicht verwendet werden: __error__",
+      "storage": "Schreiben in den Queue-Speicher in __directory__ ist fehlgeschlagen: __error__",
+      "not-storable": "Die Nachricht lässt sich nicht speichern: __error__",
+      "not-stored": "Die Nachricht konnte nicht in den Queue-Speicher in __directory__ geschrieben werden: __error__",
+      "damaged": "Ein Teil des Queue-Speichers in __directory__ ist nicht lesbar. Die betroffenen Nachrichten sind verloren.",
+      "recovered-damaged": "__bytes__ Byte des Queue-Speichers in __directory__ sind nicht lesbar. Die betroffenen Nachrichten sind verloren.",
+      "undecodable": "Eine gespeicherte Nachricht konnte nicht wiederhergestellt werden und wurde übersprungen: __error__",
+      "undecodable-saved": "Eine gespeicherte Nachricht konnte nicht wiederhergestellt werden und wurde übersprungen: __error__. Die Rohdaten wurden in __file__ gesichert"
+    }
+  }
+}

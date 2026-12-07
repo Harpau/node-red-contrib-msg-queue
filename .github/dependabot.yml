@@ -1,0 +1,14 @@
+# Woechentliche Pruefung der verwendeten GitHub Actions. Das Paket hat keine
+# npm-Abhaengigkeiten; kommt eine hinzu, hier einen Eintrag fuer
+# "package-ecosystem: npm" ergaenzen.
+# Dependabot-Sicherheitsupdates sind eine Repository-Einstellung und werden
+# hier nicht konfiguriert.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ci"
+      include: "scope"

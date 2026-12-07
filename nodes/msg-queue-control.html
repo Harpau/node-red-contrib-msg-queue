@@ -1,0 +1,95 @@
+<script type="text/javascript">
+  (function () {
+    // Queue nodes this control node can address: every queue on a flow tab,
+    // and queues inside the same subflow. A queue inside another subflow has
+    // a different id in every instance and cannot be addressed from outside.
+    function selectableQueues(node) {
+      const queues = [];
+      RED.nodes.eachNode(function (candidate) {
+        if (candidate.type !== "msg-queue") {
+          return;
+        }
+        if (candidate.z !== node.z && RED.nodes.subflow(candidate.z)) {
+          return;
+        }
+        const flow = RED.nodes.workspace(candidate.z) || RED.nodes.subflow(candidate.z);
+        const flowLabel = flow ? flow.label || flow.name || flow.id : "";
+        const name = candidate.name || "msg queue (" + candidate.id + ")";
+        queues.push({
+          id: candidate.id,
+          label: candidate.z === node.z || flowLabel === "" ? name : name + " [" + flowLabel + "]",
+        });
+      });
+      return queues;
+    }
+
+    RED.nodes.registerType("msg-queue control", {
+      category: "function",
+      color: "#E6E0F8",
+      defaults: {
+        name: { value: "" },
+        // The type lets the editor keep the reference intact when both nodes
+        // are copied or imported together, and marks the node as invalid
+        // while no existing queue is selected.
+        queue: { value: "", type: "msg-queue", required: true },
+      },
+      inputs: 1,
+      outputs: 0,
+      align: "right",
+      icon: "msg-queue-control.svg",
+      paletteLabel: "msg queue control",
+      label: function () {
+        if (this.name) {
+          return this.name;
+        }
+        const target = this.queue ? RED.nodes.node(this.queue) : null;
+        if (target && target.name) {
+          return this._("msg-queue-control.label.control-of", { name: target.name });
+        }
+        return "msg queue control";
+      },
+      labelStyle: function () {
+        return this.name ? "node_label_italic" : "";
+      },
+      oneditprepare: function () {
+        const node = this;
+        // The select deliberately does not use the id "node-input-queue":
+        // the editor would treat it as a config node selector when the
+        // dialog is saved. The value is stored in oneditsave instead.
+        const select = $("#node-input-msg-queue-target").empty();
+        const queues = selectableQueues(node);
+        $("<option>").val("").text(node._("msg-queue-control.label.select")).appendTo(select);
+        queues.forEach(function (queue) {
+          $("<option>").val(queue.id).text(queue.label).appendTo(select);
+        });
+        const current = node.queue || "";
+        if (
+          current !== "" &&
+          !queues.some(function (queue) {
+            return queue.id === current;
+          })
+        ) {
+          $("<option>").val(current).text(node._("msg-queue-control.label.missing", { id: current })).appendTo(select);
+        }
+        select.val(current);
+        $("#node-input-msg-queue-none").toggle(queues.length === 0);
+      },
+      oneditsave: function () {
+        this.queue = $("#node-input-msg-queue-target").val() || "";
+      },
+    });
+  })();
+</script>
+
+<script type="text/html" data-template-name="msg-queue control">
+  <div class="form-row">
+    <label for="node-input-name"><i class="fa fa-tag"></i> <span data-i18n="node-red:common.label.name"></span></label>
+    <input type="text" id="node-input-name" data-i18n="[placeholder]node-red:common.label.name">
+  </div>
+  <div class="form-row">
+    <label for="node-input-msg-queue-target"><i class="fa fa-bars"></i> <span data-i18n="msg-queue-control.label.queue"></span></label>
+    <select id="node-input-msg-queue-target" style="width: 70%;"></select>
+  </div>
+  <div class="form-tips" id="node-input-msg-queue-none" style="display: none;" data-i18n="msg-queue-control.label.none"></div>
+  <div class="form-tips" data-i18n="[html]msg-queue-control.tip"></div>
+</script>

@@ -1,0 +1,68 @@
+# Pflichtpruefungen aus AGENTS.md (Testregeln). Der Workflow braucht keine
+# Secrets und verwendet nur actions/checkout und actions/setup-node mit
+# gepinnten Major-Versionen.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit-Tests, Node.js ${{ matrix.node-version }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22 und 24 sind die aktuellen LTS-Linien, 26 die lokale
+        # Entwicklungsversion. 22.0.0 ist die deklarierte Mindestversion; dort
+        # fehlt zlib.crc32, sodass die eigene CRC-32-Implementierung laeuft.
+        os: [ubuntu-latest]
+        node-version: ["22.0.0", 22, 24, 26]
+        include:
+          # Der Speicher arbeitet direkt mit dem Dateisystem. Windows und
+          # macOS verhalten sich bei offenen Dateien und beim fsync anders.
+          - os: windows-latest
+            node-version: 24
+          - os: macos-latest
+            node-version: 24
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: npm ci
+      - run: npm test
+      - run: npm audit --audit-level=moderate
+      - run: npm run pack:check
+
+  e2e:
+    name: Node-RED ${{ matrix.node-red }} auf Node.js ${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Deklarierte Mindestversionen.
+          - node-version: "22.0.0"
+            node-red: "4.0.0"
+          - node-version: 24
+            node-red: "4"
+          - node-version: 26
+            node-red: "latest"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: npm ci
+      # Node-RED ist keine Abhaengigkeit des Pakets und wird nur fuer diesen
+      # Test installiert. Der Test packt das Paket, installiert das Tarball in
+      # ein Node-RED-Benutzerverzeichnis und prueft es ueber Neustarts und
+      # abgebrochene Prozesse hinweg.
+      - run: npm install --no-save --no-audit --no-fund node-red@${{ matrix.node-red }}
+      - run: npm run test:e2e

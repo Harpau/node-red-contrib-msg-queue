@@ -1,0 +1,40 @@
+<script type="text/html" data-help-name="msg-queue control">
+  <p>
+    Tells a <code>msg queue</code> node how many messages to release, or empties
+    it.
+  </p>
+
+  <h3>Inputs</h3>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">number</span></dt>
+    <dd>
+      The number of messages the queue releases from now on: a whole number of
+      0 or more. It replaces what is left of an earlier number.
+      <code>0</code> stops the release.
+    </dd>
+    <dt class="optional">reset <span class="property-type">any</span></dt>
+    <dd>
+      If the message has this property, the queue discards all stored messages
+      and stops releasing. <code>payload</code> is ignored in that case.
+    </dd>
+  </dl>
+
+  <h3>Details</h3>
+  <p>
+    Select the queue in the node's settings. The queue can be on any flow tab.
+    Several control nodes can point to the same queue; the most recent command
+    applies.
+  </p>
+  <p>
+    If the queue holds fewer messages than requested, it sends all of them and
+    passes the next arriving messages straight through until the number is
+    reached. The remaining number is kept across a restart of Node-RED.
+  </p>
+  <p>
+    A string that consists only of digits, such as <code>"5"</code>, is
+    accepted as a number. Any other payload is rejected with an error that a
+    <code>catch</code> node can handle, and leaves the queue unchanged. To
+    keep a queue open for a long time, send a large number.
+  </p>
+  <p>The node has no output. Its status shows the last command.</p>
+</script>

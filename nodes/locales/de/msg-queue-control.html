@@ -1,0 +1,42 @@
+<script type="text/html" data-help-name="msg-queue control">
+  <p>
+    Teilt einem Node <code>msg queue</code> mit, wie viele Nachrichten er
+    ausgeben soll, oder leert ihn.
+  </p>
+
+  <h3>Eingänge</h3>
+  <dl class="message-properties">
+    <dt>payload <span class="property-type">number</span></dt>
+    <dd>
+      Die Anzahl der Nachrichten, die die Queue ab jetzt ausgibt: eine ganze
+      Zahl ab 0. Sie ersetzt den Rest einer früheren Zahl. <code>0</code>
+      stoppt die Ausgabe.
+    </dd>
+    <dt class="optional">reset <span class="property-type">beliebig</span></dt>
+    <dd>
+      Hat die Nachricht diese Eigenschaft, verwirft die Queue alle
+      gespeicherten Nachrichten und gibt nichts mehr aus.
+      <code>payload</code> wird dann ignoriert.
+    </dd>
+  </dl>
+
+  <h3>Details</h3>
+  <p>
+    Die Queue wird in den Einstellungen des Nodes ausgewählt. Sie kann auf
+    einem beliebigen Flow-Tab liegen. Mehrere Steuerungs-Nodes können auf
+    dieselbe Queue verweisen; es gilt der jeweils letzte Befehl.
+  </p>
+  <p>
+    Enthält die Queue weniger Nachrichten als angefordert, sendet sie alle und
+    leitet die nächsten eintreffenden Nachrichten direkt durch, bis die Anzahl
+    erreicht ist. Die verbleibende Anzahl bleibt über einen Neustart von
+    Node-RED erhalten.
+  </p>
+  <p>
+    Eine Zeichenkette, die nur aus Ziffern besteht, etwa <code>"5"</code>, wird
+    als Zahl akzeptiert. Jede andere Payload wird mit einem Fehler abgelehnt,
+    den ein Node <code>catch</code> behandeln kann, und lässt die Queue
+    unverändert. Um eine Queue lange offen zu halten, eine große Zahl senden.
+  </p>
+  <p>Der Node hat keinen Ausgang. Sein Status zeigt den letzten Befehl.</p>
+</script>

@@ -1,0 +1,36 @@
+{
+  "msg-queue": {
+    "label": {
+      "controls": "Controls",
+      "no-controls": "No msg queue control node points to this queue yet.",
+      "unnamed-control": "msg queue control"
+    },
+    "tip": "Messages are stored on disk and stay there until a <b>msg queue control</b> node releases them. A new queue releases nothing until it receives its first release count.",
+    "status": {
+      "holding": "__queued__ queued",
+      "releasing": "__queued__ queued, releasing __remaining__",
+      "passing": "passing next __remaining__",
+      "storage-error": "storage error, __queued__ queued",
+      "unavailable": "storage unavailable"
+    },
+    "log": {
+      "restored": "restored from disk: __queued__ queued message(s), __remaining__ still to release"
+    },
+    "warn": {
+      "dropped": "These message properties cannot be stored and were removed before queueing: __properties__",
+      "recovered-torn": "Node-RED was not shut down cleanly: __bytes__ byte(s) of an unfinished write were discarded from the queue journal",
+      "undeletable": "Could not delete the used-up queue file __file__ (__error__). It will be tried again.",
+      "orphaned": "This queue was deleted while it still held __queued__ message(s). They are kept in __directory__. Delete that directory to discard them."
+    },
+    "errors": {
+      "unavailable": "The queue storage in __directory__ cannot be used: __error__",
+      "storage": "Writing to the queue storage in __directory__ failed: __error__",
+      "not-storable": "The message cannot be stored: __error__",
+      "not-stored": "The message could not be written to the queue storage in __directory__: __error__",
+      "damaged": "Part of the queue storage in __directory__ is unreadable. The affected messages are lost.",
+      "recovered-damaged": "__bytes__ byte(s) of the queue storage in __directory__ are unreadable. The affected messages are lost.",
+      "undecodable": "A stored message could not be restored and was skipped: __error__",
+      "undecodable-saved": "A stored message could not be restored and was skipped: __error__. Its raw data was saved to __file__"
+    }
+  }
+}
