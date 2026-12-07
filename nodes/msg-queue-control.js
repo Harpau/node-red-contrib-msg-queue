@@ -10,11 +10,10 @@ const QUEUE_TYPE = "msg-queue";
 function parseCount(payload) {
   let value = payload;
   if (typeof value === "string") {
-    const text = value.trim();
-    if (!/^\d+$/.test(text)) {
+    if (value.length === 0 || /\D/.test(value)) {
       return null;
     }
-    value = Number(text);
+    value = Number(value);
   }
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     return null;

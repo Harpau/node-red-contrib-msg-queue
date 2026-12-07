@@ -3,13 +3,14 @@
     // Queue nodes this control node can address: every queue on a flow tab,
     // and queues inside the same subflow. A queue inside another subflow has
     // a different id in every instance and cannot be addressed from outside.
+    function canAddress(node, candidate) {
+      return !!candidate && candidate.type === "msg-queue" && (candidate.z === node.z || !RED.nodes.subflow(candidate.z));
+    }
+
     function selectableQueues(node) {
       const queues = [];
       RED.nodes.eachNode(function (candidate) {
-        if (candidate.type !== "msg-queue") {
-          return;
-        }
-        if (candidate.z !== node.z && RED.nodes.subflow(candidate.z)) {
+        if (!canAddress(node, candidate)) {
           return;
         }
         const flow = RED.nodes.workspace(candidate.z) || RED.nodes.subflow(candidate.z);
@@ -29,9 +30,15 @@
       defaults: {
         name: { value: "" },
         // The type lets the editor keep the reference intact when both nodes
-        // are copied or imported together, and marks the node as invalid
-        // while no existing queue is selected.
-        queue: { value: "", type: "msg-queue", required: true },
+        // are copied or imported together.
+        queue: {
+          value: "",
+          type: "msg-queue",
+          required: true,
+          validate: function (id) {
+            return canAddress(this, RED.nodes.node(id));
+          },
+        },
       },
       inputs: 1,
       outputs: 0,
@@ -43,7 +50,7 @@
           return this.name;
         }
         const target = this.queue ? RED.nodes.node(this.queue) : null;
-        if (target && target.name) {
+        if (canAddress(this, target) && target.name) {
           return this._("msg-queue-control.label.control-of", { name: target.name });
         }
         return "msg queue control";

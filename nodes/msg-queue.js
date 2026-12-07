@@ -1,31 +1,18 @@
 "use strict";
 
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 
 const { Journal } = require("../lib/journal");
 const codec = require("../lib/codec");
+const { queueDirectory, existingQueueDirectory } = require("../lib/queue-directory");
 
-// Messages released per event loop turn. One at a time: the queue never
-// runs ahead of the flow behind it, so a crash of Node-RED can only take
-// the few messages that were travelling through the flow at that moment.
-// It also keeps Node-RED responsive during a long release and lets a new
-// release count (for example 0) take effect while one is running.
+// One release from the stored backlog per event loop turn gives downstream
+// nodes a chance to receive it and lets a new count interrupt a long release.
 const DRAIN_BATCH = 1;
 const STATUS_INTERVAL_MS = 250;
 const STORAGE_ERROR_INTERVAL_MS = 10000;
 const MAX_REMEMBERED_WARNINGS = 50;
-
-function queueDirectory(settings, nodeId) {
-  const userDir = settings.userDir || process.env.NODE_RED_HOME || path.join(os.homedir(), ".node-red");
-  const configured = typeof settings.msgQueueDir === "string" && settings.msgQueueDir.trim() !== "" ? settings.msgQueueDir.trim() : "msg-queue";
-  let name = String(nodeId).replace(/[^A-Za-z0-9._-]/g, "_");
-  if (name === "" || name === "." || name === "..") {
-    name = `_${name}`;
-  }
-  return path.join(path.resolve(userDir, configured), name);
-}
 
 module.exports = function registerMsgQueueNode(RED, overrides = {}) {
   const journalOptions = overrides.journalOptions || {};
@@ -37,11 +24,11 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
     const node = this;
     node.name = config.name;
     node.directory = queueDirectory(RED.settings || {}, node.id);
+    const members = configurationMembers(RED, config);
 
     let journal = null;
     let openError = null;
     let closed = false;
-    let draining = false;
     let drainHandle = null;
     let startListener = null;
     let statusTimer = null;
@@ -128,10 +115,15 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
       }
     }
 
-    function checkpoint() {
+    function changeState(change) {
       const before = journal.writes;
-      if (journal.checkpoint() && journal.writes !== before) {
-        // Something was written again: a reported storage problem is over.
+      const previousError = journal.lastError;
+      try {
+        journal.changeState(change);
+      } catch (err) {
+        throw storageFailure(err);
+      }
+      if (journal.writes !== before && journal.lastError === previousError) {
         storageError = null;
       }
     }
@@ -157,39 +149,37 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
     }
 
     function drain() {
-      if (closed || journal === null || draining) {
+      if (closed || journal === null || journal.remaining === 0 || journal.length === 0) {
         return;
       }
-      draining = true;
       const released = [];
-      let failed = false;
       try {
-        while (released.length < drainBatch && journal.remaining - released.length > 0 && journal.length > 0) {
-          const record = journal.read();
-          if (record === null) {
-            break;
+        changeState(() => {
+          while (released.length < drainBatch && journal.remaining > released.length && journal.length > 0) {
+            const record = journal.read();
+            if (record === null) {
+              break;
+            }
+            try {
+              released.push(codec.decode(record.payload, record.codec));
+            } catch (err) {
+              quarantine(record, err);
+            }
           }
-          try {
-            released.push(codec.decode(record.payload, record.codec));
-          } catch (err) {
-            quarantine(record, err);
-          }
-        }
-      } catch (err) {
-        failed = true;
-        reportStorageError(err);
+          journal.setRemaining(journal.remaining - released.length);
+        });
+      } catch (_) {
+        // The failure is reported. A new input or control can retry.
+        return;
       }
       // The removal is written to the journal before the messages are sent:
       // a message that left the node is never sent again after a restart of
       // Node-RED.
-      journal.setRemaining(journal.remaining - released.length);
-      checkpoint();
-      draining = false;
       for (const msg of released) {
         node.send(msg);
       }
       updateStatus();
-      if (!failed && journal.remaining > 0 && journal.length > 0) {
+      if (journal.remaining > 0 && journal.length > 0) {
         scheduleDrain();
       }
     }
@@ -198,13 +188,17 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
       return new Error(RED._("msg-queue.errors.unavailable", { error: openError ? openError.message : "", directory: node.directory }));
     }
 
+    function storageFailure(err) {
+      return new Error(RED._("msg-queue.errors.storage", { error: err.message, directory: node.directory }));
+    }
+
     function whenStored(done) {
       if (typeof done !== "function") {
         return;
       }
       journal.sync((err) => {
         if (err) {
-          done(new Error(RED._("msg-queue.errors.storage", { error: err.message, directory: node.directory })));
+          done(storageFailure(err));
         } else {
           done();
         }
@@ -219,11 +213,10 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
       if (journal === null || closed) {
         throw unavailable();
       }
-      journal.setRemaining(count);
-      checkpoint();
+      changeState(() => journal.setRemaining(count));
       whenStored(done);
       if (count > 0 && journal.length > 0) {
-        drain();
+        scheduleDrain();
       }
       updateStatus();
     };
@@ -237,9 +230,10 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
         throw unavailable();
       }
       const discarded = journal.length;
-      if (journal.clear()) {
-        storageError = null;
+      if (!journal.clear()) {
+        throw storageFailure(journal.lastError);
       }
+      storageError = null;
       whenStored(done);
       updateStatus();
       return discarded;
@@ -253,6 +247,9 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
     };
 
     try {
+      node.directory = existingQueueDirectory(journalOptions.fs || fs, node.directory, node.id, (legacy) =>
+        new Error(RED._("msg-queue.errors.ambiguous-directory", { legacy, directory: node.directory }))
+      );
       const opened = new Journal(node.directory, {
         ...journalOptions,
         onWarn(info) {
@@ -309,8 +306,12 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
       }
       if (journal.remaining > 0 && journal.length === 0) {
         // Nothing is waiting and messages are still due: hand it straight on.
-        journal.setRemaining(journal.remaining - 1);
-        checkpoint();
+        try {
+          changeState(() => journal.setRemaining(journal.remaining - 1));
+        } catch (err) {
+          done(err);
+          return;
+        }
         send(msg);
         done();
         updateStatus();
@@ -362,13 +363,13 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
       }
       const closing = journal;
       const queued = closing.length;
-      const remaining = closing.remaining;
       closing.close(() => {
-        if (removed) {
-          if (queued === 0 && remaining === 0) {
-            // Nothing of value is left: do not leave an empty directory behind.
+        // Node-RED also reports disabled nodes as removed, and omits the
+        // flag altogether when closing the contents of a subflow instance.
+        if ((removed || config._alias) && members.length > 0 && configuredMembers(RED, members)?.length < members.length) {
+          if (queued === 0) {
             closing.destroy();
-          } else if (queued > 0 && !isConfigured(RED, node)) {
+          } else {
             node.warn(RED._("msg-queue.warn.orphaned", { queued, directory: node.directory }));
           }
         }
@@ -380,24 +381,37 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
   RED.nodes.registerType("msg-queue", MsgQueueNode);
 };
 
-/**
- * Tells a deleted node from one that was only disabled: Node-RED reports
- * both as "removed" when it closes a node.
- */
-function isConfigured(RED, node) {
-  if (!RED.nodes || typeof RED.nodes.eachNode !== "function") {
-    return true;
+// A subflow queue is identified by its template node and its whole chain
+// of instances. Keep the members present in the original configuration:
+// packaged subflows can have private template nodes that eachNode omits.
+function configurationMembers(RED, config) {
+  if (!config._alias) {
+    return [{ id: config.id, type: config.type }];
   }
-  const id = node._alias || node.id;
-  let found = false;
+  const chain = [];
+  let member = config;
+  for (let flow = config._flow; flow && flow.subflowInstance; flow = flow.parent) {
+    chain.push({ id: member._alias || member.id, type: member.type, z: flow.subflowDef.id });
+    member = flow.subflowInstance;
+  }
+  chain.push({ id: member._alias || member.id, type: member.type });
+  return configuredMembers(RED, chain) || [];
+}
+
+function configuredMembers(RED, members) {
+  const found = [];
   try {
     RED.nodes.eachNode((candidate) => {
-      if (candidate.id === id) {
-        found = true;
+      const match = members.find(
+        (member) => member.id === candidate.id && member.type === candidate.type && (member.z === undefined || member.z === candidate.z)
+      );
+      if (match) {
+        found.push(match);
       }
     });
   } catch (_) {
-    return true;
+    // If the runtime cannot confirm removal, preserve the queue.
+    return null;
   }
   return found;
 }

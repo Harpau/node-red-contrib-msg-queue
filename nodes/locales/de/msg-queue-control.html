@@ -6,7 +6,7 @@
 
   <h3>Eingänge</h3>
   <dl class="message-properties">
-    <dt>payload <span class="property-type">number</span></dt>
+    <dt>payload <span class="property-type">Zahl oder Ziffernfolge</span></dt>
     <dd>
       Die Anzahl der Nachrichten, die die Queue ab jetzt ausgibt: eine ganze
       Zahl ab 0. Sie ersetzt den Rest einer früheren Zahl. <code>0</code>
@@ -23,8 +23,9 @@
   <h3>Details</h3>
   <p>
     Die Queue wird in den Einstellungen des Nodes ausgewählt. Sie kann auf
-    einem beliebigen Flow-Tab liegen. Mehrere Steuerungs-Nodes können auf
-    dieselbe Queue verweisen; es gilt der jeweils letzte Befehl.
+    einem beliebigen Flow-Tab liegen. Innerhalb eines Subflows kann auch
+    eine Queue desselben Subflows ausgewählt werden. Mehrere Steuerungs-Nodes
+    können auf dieselbe Queue verweisen. Es gilt der jeweils letzte Befehl.
   </p>
   <p>
     Enthält die Queue weniger Nachrichten als angefordert, sendet sie alle und
@@ -34,7 +35,8 @@
   </p>
   <p>
     Eine Zeichenkette, die nur aus Ziffern besteht, etwa <code>"5"</code>, wird
-    als Zahl akzeptiert. Jede andere Payload wird mit einem Fehler abgelehnt,
+    als Zahl akzeptiert. Leerzeichen und Zeilenumbrüche sind ungültig.
+    Eine ungültige Payload wird mit einem Fehler abgelehnt,
     den ein Node <code>catch</code> behandeln kann, und lässt die Queue
     unverändert. Um eine Queue lange offen zu halten, eine große Zahl senden.
   </p>

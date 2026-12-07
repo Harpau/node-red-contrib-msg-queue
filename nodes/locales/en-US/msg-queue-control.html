@@ -6,7 +6,7 @@
 
   <h3>Inputs</h3>
   <dl class="message-properties">
-    <dt>payload <span class="property-type">number</span></dt>
+    <dt>payload <span class="property-type">number or string of digits</span></dt>
     <dd>
       The number of messages the queue releases from now on: a whole number of
       0 or more. It replaces what is left of an earlier number.
@@ -22,7 +22,8 @@
   <h3>Details</h3>
   <p>
     Select the queue in the node's settings. The queue can be on any flow tab.
-    Several control nodes can point to the same queue; the most recent command
+    A control inside a subflow can also select a queue in that subflow.
+    Several control nodes can point to the same queue. The most recent command
     applies.
   </p>
   <p>
@@ -32,7 +33,8 @@
   </p>
   <p>
     A string that consists only of digits, such as <code>"5"</code>, is
-    accepted as a number. Any other payload is rejected with an error that a
+    accepted as a number. Spaces and line breaks make a string invalid.
+    An invalid payload is rejected with an error that a
     <code>catch</code> node can handle, and leaves the queue unchanged. To
     keep a queue open for a long time, send a large number.
   </p>

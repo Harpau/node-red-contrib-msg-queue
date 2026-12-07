@@ -714,6 +714,54 @@ test("sync calls back once the data is on disk", async (t) => {
   await close(journal);
 });
 
+test("a completion that enqueues during segment rotation preserves FIFO and sequence numbers", async (t) => {
+  const dir = tempDir(t);
+  const { journal } = open(dir, { fs: fastFs, segmentBytes: 96, syncDelay: 60000 });
+  t.after(() => journal.close());
+  let third;
+  assert.equal(journal.enqueue(body(1)), 1);
+  journal.sync((err) => {
+    if (err) {
+      third = err;
+    } else {
+      third = journal.enqueue(body(3));
+    }
+  });
+  assert.equal(journal.enqueue(body(2)), 2, "storing the second record rotates the segment");
+  await Promise.resolve();
+  assert.equal(third, 3);
+  const snapshot = path.join(tempDir(t), "crash");
+  fs.cpSync(dir, snapshot, { recursive: true });
+  assert.deepEqual(readAll(journal), expected(1, 3));
+  await close(journal);
+  const reopened = open(snapshot).journal;
+  assert.deepEqual(readAll(reopened), expected(1, 3));
+  assert.equal(reopened.enqueue(body(4)), 4);
+  await close(reopened);
+});
+
+test("an immediate close preserves an earlier confirmation from rotation", async (t) => {
+  let closing = false;
+  const disk = {
+    ...fastFs,
+    fsyncSync() {
+      if (closing) {
+        throw Object.assign(new Error("close flush failed"), { code: "EIO" });
+      }
+    },
+  };
+  const { journal } = open(tempDir(t), { fs: disk, segmentBytes: 96, syncDelay: 60000 });
+  const results = [];
+  journal.enqueue(body(1));
+  journal.sync((err) => results.push(["first", err && err.code]));
+  journal.enqueue(body(2));
+  journal.sync((err) => results.push(["second", err && err.code]));
+  closing = true;
+  journal.close(() => results.push(["close"]));
+  await Promise.resolve();
+  assert.deepEqual(results, [["first", null], ["second", "EIO"], ["close"]]);
+});
+
 test("writes within a short time share one fsync", async (t) => {
   const disk = deferredFsync();
   const { journal } = open(tempDir(t), { fs: disk.fs, syncDelay: 40 });

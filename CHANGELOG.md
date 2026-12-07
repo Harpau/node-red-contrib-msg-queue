@@ -13,8 +13,20 @@ First version.
   the release, `msg.reset` empties the queue. Any number of control nodes can
   point to one queue.
 - Messages keep their types on disk, including Buffers, Dates, Maps, Sets and
-  BigInts. Parts that cannot be stored, such as `msg.req` and `msg.res`, are
-  removed with a warning.
+  BigInts. Error objects retain their own enumerable data fields. The queue
+  removes properties that cannot be stored from Function-node messages and
+  names those properties in a warning. The queue writes journal format 2
+  and reads formats 1 and 2.
+- A failed release-state write pauses output. Each stored input awaiting a
+  flush receives a completion or an error. Recovery reports damaged segments
+  and checks all format versions before repairing files.
+- Distinct node IDs have separate queue directories. An ambiguous directory
+  from an earlier build requires manual assignment. The README describes
+  how to identify and move it.
+- Release counts apply as soon as received. Multiple commands share the
+  one-message-per-event-loop limit for stored messages. A count supplied as
+  text must contain digits only.
 - English and German help texts and messages.
-- Two example flows.
+- Two example flows, including a manually started worker that processes one
+  job at a time across restarts.
 - Requires Node.js `>=22.0.0` and Node-RED `>=4.0.0`. No dependencies.
