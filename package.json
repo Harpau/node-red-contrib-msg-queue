@@ -1,6 +1,6 @@
 {
   "name": "@compeso/node-red-contrib-msg-queue",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Persistent message queue for Node-RED that releases a counted number of messages on demand.",
   "license": "MIT",
   "author": "Harald Paulus",

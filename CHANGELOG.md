@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-12-09)
 
 - Editor: a control node shows the invalid marker and its default label as
   soon as its queue is deleted or moved out of reach, and the deploy
