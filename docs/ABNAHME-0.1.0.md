@@ -2,6 +2,8 @@
 
 Geprüft wurde der lokale Arbeitsbaum auf Basis von `ebf679f`. Die Nummern entsprechen dem [freigegebenen Behebungsplan](BEHEBUNGSPLAN.md).
 
+Die Abschnitte bis „Gegenproben und Auswirkungen“ halten den Stand der lokalen Abnahme fest. Die Abschnitte ab „Release-Prüfungen“ kamen am 9. Dezember 2026 hinzu. Sie beziehen sich auf den Commit `b31f95f` mit den Korrekturen und auf den Release-Commit.
+
 ## Nachweise zu den 15 Befunden
 
 | Nr. | Ergebnis und Nachweis |
@@ -30,6 +32,8 @@ Der lokale Release-Kandidat unter `dist/compeso-node-red-contrib-msg-queue-0.1.0
 |---|---|
 | SHA-1 laut npm und den drei Integrationstestläufen | `5cd44edba51b7702b9dd7fb1dfce0885312df6f6` |
 | SHA-256 des Archivs | `d776ef0eb50157ab612b535e30203b0f43a946ce63d36a305712f58baf761edf` |
+
+Dieser Kandidat entspricht dem Commit `b31f95f`. Zur Veröffentlichung bestimmt ist das [endgültige Archiv](#endgültiges-archiv) des Release-Commits.
 
 | Pfad im Paket | Dateien |
 |---|---|
@@ -62,12 +66,76 @@ Der Standardaufruf `npm run test:e2e` konnte auf `127.0.0.1` keinen Port öffnen
 - Beim Upgrade liest der Kandidat Journalformat 1 und schreibt neue Segmente im Format 2. Für mehrdeutige alte Verzeichnisnamen sind eine Sicherung bei gestopptem Node-RED und die manuelle Zuordnung zum richtigen Node erforderlich. Die [README](../README.md#queues-created-by-a-previous-build) beschreibt das Vorgehen.
 - Die zusätzliche Prüfung der Nachrichtenstruktur kostet CPU-Zeit. Ein Array mit 100.000 Ganzzahlen benötigte auf Node.js 26.12.1 im lokalen Median 10,25 ms zum Serialisieren, am Ausgangscommit 0,93 ms. Beide Datensätze belegten 391.767 Bytes. Die Messung betrifft die Serialisierung einer einzelnen Nachricht.
 
+## Release-Prüfungen
+
+Die drei zunächst offenen Prüfungen sind abgeschlossen. Sie liefen am 7. Dezember 2026 gegen den Commit `b31f95f`. Dessen Archiv ist bytegleich mit dem oben genannten Kandidaten.
+
+### CI am korrigierten Commit
+
+Der [CI-Lauf 47922336280](https://github.com/Harpau/node-red-contrib-msg-queue/actions/runs/47922336280) zum Entwurfs-PR war in allen neun Jobs erfolgreich. Die drei Integrationsjobs liefen über TCP und prüften das Archiv mit der SHA-1 `5cd44edba51b7702b9dd7fb1dfce0885312df6f6`.
+
+| Job | Ergebnis |
+|---|---|
+| Unit-Tests unter Linux mit Node.js 22.0.0, 22, 24 und 26 | je 140 bestanden |
+| Unit-Tests unter macOS mit Node.js 24 | 140 bestanden |
+| Unit-Tests unter Windows mit Node.js 24 | 136 bestanden, 4 übersprungen |
+| Integrationstests mit Node-RED 4.0.0 auf Node.js 22.0.0 | 23 bestanden |
+| Integrationstests mit Node-RED 4.1.18 auf Node.js 24.22.3 | 23 bestanden |
+| Integrationstests mit Node-RED 5.0.10 auf Node.js 26.13.1 | 23 bestanden |
+
+Die vier unter Windows übersprungenen Tests betreffen den `fsync` von Verzeichnissen, den es dort nicht gibt. Zusätzlich lief `npm run test:e2e` unverändert über TCP unter macOS mit Node-RED 5.0.7 und Node.js 26.12.1. Alle 23 Tests bestanden. Einen Lauf mit Node-RED unter Windows gibt es nicht.
+
+### Sichtkontrolle des Editors
+
+Der Kandidat wurde aus dem Archiv in ein leeres Benutzerverzeichnis installiert und im Browser geprüft. Die Prüfung lief mit Node-RED 5.0.7 auf Node.js 26.12.1 unter macOS und mit Node-RED 4.0.0 auf Node.js 22.0.0 in einem Linux-Container.
+
+- Beide Dialoge ließen sich in beiden Versionen per Maus öffnen, ändern und speichern. Der anschließende Deploy war erfolgreich. Die Browserkonsole blieb ohne Fehler.
+- Die Auswahl im Steuerungs-Node nennt auf einem Flow-Tab die Queues aller Tabs, fremde mit dem Namen ihres Flows. Eine Queue aus einem Subflow nennt sie dort nicht. Im Subflow kommt die Queue desselben Subflows hinzu.
+- Ein fehlendes Ziel, ein Debug-Node als Ziel, eine Queue in einem fremden Subflow und ein leeres Ziel tragen das Warndreieck. Die Rückfrage beim Deploy nennt genau diese vier Nodes. Für die ersten drei zeigt der Dialog den Eintrag „ungültiges Queue-Ziel“ mit der ID.
+- Die Hilfen beider Nodes sind unter Node-RED 5.0.7 auf Deutsch und Englisch vollständig und richtig gegliedert. Unter Node-RED 4.0.0 wurden Überschriften, Eigenschaften und Textlänge abgeglichen.
+
+Zwei Grenzen des Editors sind dabei aufgefallen. Sie bleiben in 0.1.0 bestehen.
+
+- Wird eine Queue gelöscht, behalten ihre Steuerungs-Nodes bis zum Neuladen des Editors Beschriftung und Gültigkeit. Die Rückfrage beim Deploy nennt sie nicht. Erst die Laufzeit meldet danach am Steuerungs-Node den Status „queue not found“.
+- Der Dialog des Queue-Nodes führt unter „Steuerung“ auch einen Steuerungs-Node auf, der die Queue nicht erreichen kann.
+
+### npm-Registry und Flow Library
+
+- `npm view @compeso/node-red-contrib-msg-queue dist-tags versions --json --prefer-online` antwortete am 7. Dezember 2026 um 21:48 UTC mit `E404 Not Found`. Die Registry war erreichbar. Ein Abruf ohne Anmeldung lieferte HTTP 404, ebenso am 9. Dezember 2026. Version 0.1.0 ist damit frei.
+- Die Flow Library führt das Paket nicht. Im Katalog vom 7. Dezember 2026 verwendet kein anderes Paket die Typnamen `msg-queue` und `msg-queue control`.
+- `npx node-red-dev validate` in Version 0.1.6 endete für `b31f95f` und für den Stand des Release-Commits mit Exit-Code 0. Alle Prüfpunkte waren erfüllt. Die Warnung P06 für Node-RED 1.3.7, 2.2.3 und 3.1.15 folgt aus der Mindestversion 4.0.0.
+
+### Upgrade vom Stand `ebf679f`
+
+Ein Node-RED 5.0.7 lief zuerst mit dem Archiv aus `ebf679f` und danach mit dem Kandidaten. Vor dem Wechsel enthielt jede Queue drei Nachrichten im Journalformat 1.
+
+- Auf einem Dateisystem ohne Unterscheidung von Groß- und Kleinschreibung (APFS) stufte der Kandidat das Verzeichnis einer von Node-RED erzeugten ID als mehrdeutig ein. Der Node meldete den alten und den neuen Pfad, blieb ohne Speicher und wies Eingänge mit einem Fehler ab. Die Dateien blieben bytegleich. Nach dem Verschieben an den gemeldeten Pfad kamen die drei Nachrichten in Reihenfolge und ohne Wiederholung.
+- Unter Linux übernahm der Kandidat dasselbe Verzeichnis ohne Eingriff. Das galt auf beiden Systemen auch für eine ID ohne Buchstaben.
+- Das Verzeichnis `linie_A` der ID `linie A` verlangte auf beiden Systemen die manuelle Zuordnung.
+- Beim ersten Start legte der Kandidat ein Segment im Format 2 an. Der Stand `ebf679f` lehnt dieses Format ab. Zurück führt deshalb nur eine Sicherung.
+
+## Endgültiges Archiv
+
+Der Release-Commit setzt das Datum im Changelog und ergänzt in der README die Ableitung des Verzeichnisnamens aus der Node-ID. Außerdem passt er `AGENTS.md` und diesen Bericht an. Veröffentlicht wird das Archiv aus diesem Commit.
+
+| Merkmal | Wert |
+|---|---|
+| Dateien | 24, dieselben Pfade wie im Kandidaten |
+| Größe | 34.591 Bytes |
+| SHA-1 laut npm | `d35ff9a5e052774fdbec26c822e4300a337aae61` |
+| SHA-256 des Archivs | `b3b618d59bea768b86a81f064d49260782a9e355aa97f56d655ace3955982bc4` |
+| Integrität laut npm | `sha512-O7iIU1EsdK6xMusbthVmXIUYNx/XBEVAYtcCn94Ce3/of6H0/0s/h+yiiMtZ5TlEkQkhfAaT7JDg2GOmGRGr/g==` |
+
+Gegenüber dem Kandidaten unterscheiden sich nur `CHANGELOG.md` im Datum und `README.md` in 17 ergänzten Zeilen. Die übrigen 22 Dateien sind bytegleich, darunter alle Dateien unter `lib/`, `nodes/` und `examples/`. Ein zweiter Packlauf erzeugte ein bytegleiches Archiv.
+
+Auf dem Stand des Release-Commits bestanden unter macOS mit Node.js 26.12.1 alle 141 Unit-Tests. Mit Node-RED 5.0.7 bestanden die 23 Integrationstests am Archiv mit der oben genannten SHA-1. Unter Linux mit Node.js 22.0.0 bestanden ebenfalls 141 Unit-Tests. Der zusätzliche Test führt den Befehl aus der README aus und vergleicht dessen Ausgabe mit dem Verzeichnisnamen, den eine Queue verwendet.
+
 ## Veröffentlichungsentscheidung
 
-Alle 15 Befunde sind lokal behoben. Der Kandidat kann in die plattformübergreifende CI. Für die Veröffentlichung stehen drei Prüfungen aus.
+Alle 15 Befunde sind behoben. Die drei Release-Prüfungen sind ohne Blocker abgeschlossen. Die Veröffentlichung wird empfohlen.
 
-1. CI am korrigierten Commit auf Linux, Windows und macOS einschließlich Node.js 22.0.0 und des regulären E2E-Laufs über TCP.
-2. Sichtkontrolle der beiden Editordialoge und Hilfen im Browser. Der lokale Chromium-Prozess endete vor der Anzeige.
-3. Live-Abfrage der Versionsbelegung auf npm und offizieller Flow-Library-Check mit `node-red-dev validate`. Die Registry war hier per DNS nicht erreichbar. Für den Validator war auch keine Offline-Kopie verfügbar.
+Voraussetzung für Tag und Veröffentlichung ist ein grüner CI-Lauf am Release-Commit. Die Integrationsjobs müssen dabei die oben genannte SHA-1 des endgültigen Archivs ausweisen. Merge, Tag, npm-Publish, GitHub-Release und der Eintrag in der Flow Library sind einzelne Freigabeschritte nach dem [Release-Leitfaden](RELEASING.md).
 
-Commit und Push für die CI benötigen eine eigene Freigabe. Tag und Veröffentlichung folgen dem [Release-Leitfaden](RELEASING.md).
+Eine Installation des Stands `ebf679f` braucht nach der Veröffentlichung das beschriebene Upgrade. Dazu Node-RED anhalten, die Queue-Verzeichnisse sichern und das Paket aus der Registry neu installieren. Mehrdeutige Verzeichnisse sind nach der [README](../README.md#queues-created-by-a-previous-build) zuzuordnen. Beide Stände tragen die Versionsnummer 0.1.0. Der Palette-Manager bietet deshalb kein Update an.
+
+Die beiden Grenzen des Editors aus der Sichtkontrolle sind für eine spätere Version vorgemerkt.

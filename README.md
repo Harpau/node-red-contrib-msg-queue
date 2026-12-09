@@ -148,6 +148,23 @@ queue uses a directory name derived from its exact node ID, including case.
 <user directory>/msg-queue/~<hash of node ID>/
 ```
 
+The hash is the SHA-256 of the node ID in UTF-16LE encoding, written as 64
+hexadecimal digits. The editor shows the ID of a selected node in the Info
+sidebar. This command prints the directory name of the queue with the ID
+`a1b2c3d4e5f60718`:
+
+```bash
+node -p "'~' + require('crypto').createHash('sha256').update(process.argv[1], 'utf16le').digest('hex')" a1b2c3d4e5f60718
+```
+
+```text
+~2cf78e1f4353095ce5614de93eda5f1d85f7acb83858e5ca094339f2dcd94b6a
+```
+
+A queue inside a subflow has the ID that Node-RED gives it at runtime: the ID
+of the subflow instance, a hyphen and the ID of the queue node in the subflow.
+For nested subflows the IDs of the outer instances come first.
+
 To keep the queues somewhere else, set `msgQueueDir` in `settings.js`. A
 relative path is taken relative to the user directory.
 

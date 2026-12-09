@@ -4,6 +4,8 @@
 // editor files, translations and examples.
 
 const assert = require("node:assert/strict");
+const { execSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
@@ -265,6 +267,23 @@ test("the README documents the nodes, the guarantees and the limits", () => {
   for (const name of fs.readdirSync(path.join(ROOT, "examples"))) {
     assert.ok(readme.includes(path.basename(name, ".json")), `README describes the example ${name}`);
   }
+});
+
+test("the README command prints the directory name a queue really uses", () => {
+  const { queueDirectory } = require("../lib/queue-directory");
+  const readme = read("README.md");
+  const shown = /```bash\r?\n(node -p "[^"\r\n]+" (\S+))\r?\n```\r?\n\r?\n```text\r?\n(~[0-9a-f]{64})\r?\n```/.exec(readme);
+  assert.ok(shown, "the README shows the command and its output");
+  const [, command, id, name] = shown;
+  assert.equal(name, path.basename(queueDirectory({ userDir: ROOT }, id)));
+  // Run as written, in the default shell of the platform, with this Node.js.
+  const printed = execSync(command.replace(/^node /, `"${process.execPath}" `), { encoding: "utf8" }).trim();
+  assert.equal(printed, name);
+
+  // The same rule for a queue inside a subflow instance, as the README says.
+  const inSubflow = "5f3c1a9be21d48a7-a1b2c3d4e5f60718";
+  const hash = createHash("sha256").update(inSubflow, "utf16le").digest("hex");
+  assert.equal(path.basename(queueDirectory({ userDir: ROOT }, inSubflow)), `~${hash}`);
 });
 
 test("the changelog has an entry for the current version", () => {
