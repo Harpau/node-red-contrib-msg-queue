@@ -181,11 +181,25 @@ einen Test, der den Fehlerfall zeigt.
 - Das Auswahlfeld heisst absichtlich nicht `node-input-queue`: Mit dieser ID
   behandelt der Editor die Eigenschaft beim Speichern wie einen
   Konfigurations-Node und scheitert. Der Wert wird in `oneditsave` gesetzt.
-- Bekannte Grenzen aus der Sichtpruefung zu 0.1.0, nicht behoben: Nach dem
-  Loeschen einer Queue behalten ihre Steuerungs-Nodes bis zum Neuladen des
-  Editors Label und Gueltigkeit; erst die Laufzeit meldet "queue not found".
-  Die Liste "Steuerung" im Dialog des Queue-Nodes nennt jeden Steuerungs-Node
-  mit passender `queue`, auch einen, der die Queue nicht erreichen kann.
+- Der Editor prueft einen Node nur beim Laden und beim Speichern seines
+  Dialogs, und die Rueckfrage beim Deploy liest nur dieses Ergebnis. Der
+  Steuerungs-Node meldet sich deshalb in `onpaletteadd` fuer `nodes:add`,
+  `nodes:remove` und `nodes:change` an (`onpaletteremove` meldet ab). Nach
+  einem Ereignis zu einem Queue- oder Steuerungs-Node prueft er alle
+  Steuerungs-Nodes einmal gebuendelt neu (`RED.editor.validateNode`) und
+  laesst sie neu zeichnen. So folgen Marker, Label und Deploy-Rueckfrage
+  sofort, wenn eine Queue geloescht, wiederhergestellt, importiert,
+  umbenannt oder in einen Subflow verschoben wird.
+- Die Liste "Steuerung" im Dialog des Queue-Nodes fragt die
+  `validate`-Funktion des Steuerungs-Typs und nennt nur Steuerungs-Nodes, die
+  die Queue erreichen. Die Regel `canAddress` steht damit an einer Stelle.
+- Ob eine Subflow-Instanz den Marker zeigt, wenn ein Node in ihrem Subflow
+  ungueltig wird, entscheidet Node-RED selbst: 5.0.10 zeigt ihn, 4.0.0 und
+  5.0.7 zeigen ihn nicht. Der Steuerungs-Node im Subflow zeigt ihn immer, und
+  die Deploy-Rueckfrage nennt ihn.
+- Node-RED 5.0.10 schreibt beim Umwandeln einer Auswahl in einen Subflow eine
+  Warnung zu `nodes:validate` in die Browser-Konsole, auch wenn kein Node
+  dieses Pakets beteiligt ist. Sie stammt nicht aus diesem Paket.
 - Texte gehoeren in die Kataloge unter `nodes/locales`. Englisch und Deutsch
   muessen dieselben Schluessel und Platzhalter haben; ein Test prueft das.
 

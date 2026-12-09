@@ -24,6 +24,44 @@
       return queues;
     }
 
+    // The editor validates a node when it is loaded and when its dialog is
+    // saved, not when the queue it points to is added, removed, moved or
+    // renamed, and the deploy dialog only reads that result. The control
+    // nodes are therefore checked again after such a change, so that their
+    // marker, their label and the deploy dialog follow at once. One pass
+    // covers everything that happens in the same turn (delete, undo, import).
+    let pending = null;
+
+    function revalidateControls() {
+      pending = null;
+      let found = false;
+      RED.nodes.eachNode(function (node) {
+        if (node.type === "msg-queue control") {
+          RED.editor.validateNode(node);
+          // The label names the queue, so it is drawn again in any case.
+          node.dirty = true;
+          found = true;
+        }
+      });
+      if (found) {
+        RED.view.redraw();
+      }
+    }
+
+    function onNodeEvent(node) {
+      if (pending === null && node && (node.type === "msg-queue" || node.type === "msg-queue control")) {
+        pending = setTimeout(revalidateControls, 0);
+      }
+    }
+
+    const NODE_EVENTS = ["nodes:add", "nodes:remove", "nodes:change"];
+
+    function stopWatching() {
+      NODE_EVENTS.forEach(function (name) {
+        RED.events.off(name, onNodeEvent);
+      });
+    }
+
     RED.nodes.registerType("msg-queue control", {
       category: "function",
       color: "#E6E0F8",
@@ -58,6 +96,13 @@
       labelStyle: function () {
         return this.name ? "node_label_italic" : "";
       },
+      onpaletteadd: function () {
+        stopWatching();
+        NODE_EVENTS.forEach(function (name) {
+          RED.events.on(name, onNodeEvent);
+        });
+      },
+      onpaletteremove: stopWatching,
       oneditprepare: function () {
         const node = this;
         // The select deliberately does not use the id "node-input-queue":

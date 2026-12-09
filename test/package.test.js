@@ -151,6 +151,237 @@ test("the editor accepts only queues reachable from the control node", () => {
   assert.match(html, /oneditsave/);
 });
 
+// Runs the editor scripts of both nodes against a stand-in for the Node-RED
+// editor. `flow` is the list of nodes the editor knows; tests change it and
+// emit the events the editor emits. Timers are collected and run by the test.
+function loadEditor(flow, { subflows = ["subflow1", "subflow2"], files = ["msg-queue.html", "msg-queue-control.html"] } = {}) {
+  const definitions = {};
+  const handlers = {};
+  const timers = [];
+  const editor = { definitions, handlers, timers, redraws: 0, validated: [] };
+  const RED = {
+    nodes: {
+      registerType(type, definition) {
+        definitions[type] = definition;
+      },
+      getType(type) {
+        return definitions[type];
+      },
+      node(id) {
+        return flow.find((node) => node.id === id);
+      },
+      eachNode(callback) {
+        flow.slice().forEach(callback);
+      },
+      subflow(id) {
+        return subflows.includes(id) ? { id, name: id } : undefined;
+      },
+      workspace(id) {
+        return subflows.includes(id) ? undefined : { id, label: id };
+      },
+    },
+    events: {
+      on(name, handler) {
+        (handlers[name] = handlers[name] || []).push(handler);
+      },
+      off(name, handler) {
+        const index = (handlers[name] || []).indexOf(handler);
+        if (index !== -1) {
+          handlers[name].splice(index, 1);
+        }
+      },
+    },
+    editor: {
+      // As in the editor: a node is valid when every property passes its
+      // own check, and a node whose validity changed is drawn again.
+      validateNode(node) {
+        const before = node.valid;
+        node.valid = Object.entries(definitions[node.type].defaults).every(([name, property]) => !property.validate || property.validate.call(node, node[name]));
+        if (before !== node.valid) {
+          node.dirty = true;
+        }
+        editor.validated.push(node.id);
+        return node.valid;
+      },
+    },
+    view: {
+      redraw() {
+        editor.redraws++;
+      },
+      reveal() {},
+    },
+  };
+  // The few jQuery calls the queue dialog makes: elements keep their text
+  // and their children.
+  const elements = {};
+  const element = () => {
+    const self = {
+      children: [],
+      ownText: "",
+      empty() {
+        self.children = [];
+        return self;
+      },
+      css() {
+        return self;
+      },
+      on() {
+        return self;
+      },
+      text(value) {
+        if (value === undefined) {
+          return self.ownText + self.children.map((child) => child.text()).join("");
+        }
+        self.ownText = String(value);
+        return self;
+      },
+      appendTo(parent) {
+        parent.children.push(self);
+        return self;
+      },
+    };
+    return self;
+  };
+  const $ = (selector) => (selector.startsWith("<") ? element() : (elements[selector] = elements[selector] || element()));
+  const context = {
+    RED,
+    $,
+    setTimeout(callback) {
+      timers.push(callback);
+      return timers.length;
+    },
+  };
+  for (const file of files) {
+    vm.runInNewContext(read("nodes", file).match(/<script type="text\/javascript">([\s\S]*?)<\/script>/)[1], context);
+  }
+  editor.emit = (name, node) => (handlers[name] || []).slice().forEach((handler) => handler(node));
+  editor.runTimers = () => {
+    const due = timers.splice(0);
+    due.forEach((callback) => callback());
+    return due.length;
+  };
+  // The rows of the list in the dialog of a queue, as the user reads them.
+  editor.controlsListedFor = (queue) => {
+    definitions["msg-queue"].oneditprepare.call({ ...queue, _: (key) => key });
+    return elements["#node-input-msg-queue-controls"].children.map((row) => (row.children.length > 0 ? row.children[0].text() : row.text()));
+  };
+  return editor;
+}
+
+test("control nodes are checked again when a queue is removed, restored, moved or renamed", () => {
+  const queue = { id: "queue", type: "msg-queue", z: "tab1", name: "Orders" };
+  const control = { id: "control", type: "msg-queue control", z: "tab1", name: "", queue: "queue", valid: true };
+  const elsewhere = { id: "elsewhere", type: "msg-queue control", z: "tab2", name: "", queue: "queue", valid: true };
+  const debug = { id: "debug", type: "debug", z: "tab1" };
+  const flow = [queue, control, elsewhere, debug];
+  const editor = loadEditor(flow);
+  const definition = editor.definitions["msg-queue control"];
+  const EVENTS = ["nodes:add", "nodes:change", "nodes:remove"];
+
+  assert.equal(typeof definition.onpaletteadd, "function", "the control node type starts watching when it enters the palette");
+  assert.deepEqual(editor.handlers, {}, "loading the script alone registers nothing");
+  definition.onpaletteadd();
+  definition.onpaletteadd();
+  assert.deepEqual(Object.keys(editor.handlers).sort(), EVENTS);
+  for (const name of EVENTS) {
+    assert.equal(editor.handlers[name].length, 1, `${name} has one handler, also after the type was added twice`);
+  }
+
+  // The user deletes the queue: the editor removes the node and says so.
+  flow.splice(flow.indexOf(queue), 1);
+  editor.emit("nodes:remove", queue);
+  editor.emit("nodes:change", elsewhere);
+  editor.emit("nodes:remove", debug);
+  assert.equal(control.valid, true, "the check waits until the editor has finished the current change");
+  assert.equal(editor.timers.length, 1, "one pass covers every node event of the same turn");
+  assert.equal(editor.runTimers(), 1);
+  assert.equal(control.valid, false, "a control node without its queue is invalid, which the deploy dialog reads");
+  assert.equal(elsewhere.valid, false);
+  assert.equal(control.dirty, true, "and is drawn again with its marker and its default label");
+  assert.equal(editor.redraws, 1);
+  assert.equal(definition.label.call({ ...control, _: (key) => key }), "msg queue control");
+
+  // Undo puts the queue back.
+  flow.push(queue);
+  editor.emit("nodes:add", queue);
+  assert.equal(editor.runTimers(), 1);
+  assert.equal(control.valid, true);
+  assert.equal(elsewhere.valid, true);
+  assert.equal(editor.redraws, 2);
+
+  // A renamed queue changes the label of its control nodes, not their validity.
+  control.dirty = false;
+  queue.name = "Jobs";
+  editor.emit("nodes:change", queue);
+  editor.runTimers();
+  assert.equal(control.valid, true);
+  assert.equal(control.dirty, true, "the label names the queue and is drawn again");
+
+  // Moved into a subflow, the queue is out of reach for a control node on a tab.
+  queue.z = "subflow1";
+  editor.emit("nodes:change", queue);
+  editor.runTimers();
+  assert.equal(control.valid, false);
+  queue.z = "tab1";
+  editor.emit("nodes:change", queue);
+  editor.runTimers();
+  assert.equal(control.valid, true);
+
+  // A control node that comes back with an old result is checked as well.
+  control.valid = false;
+  editor.emit("nodes:add", control);
+  editor.runTimers();
+  assert.equal(control.valid, true);
+
+  // Other nodes cost nothing.
+  editor.validated.length = 0;
+  editor.emit("nodes:add", debug);
+  editor.emit("nodes:change", debug);
+  editor.emit("nodes:remove", debug);
+  assert.equal(editor.timers.length, 0);
+  assert.deepEqual(editor.validated, []);
+
+  // Leaving the palette stops the watching.
+  definition.onpaletteremove();
+  for (const name of EVENTS) {
+    assert.deepEqual(editor.handlers[name], [], `${name} has no handler left`);
+  }
+});
+
+test("the dialog of a queue lists only the control nodes that can reach it", () => {
+  const onTab = { id: "onTab", type: "msg-queue", z: "tab1", name: "on a tab" };
+  const inner = { id: "inner", type: "msg-queue", z: "subflow1", name: "in a subflow" };
+  const lonely = { id: "lonely", type: "msg-queue", z: "subflow2", name: "only out of reach" };
+  const control = (name, z, queue) => ({ id: name, type: "msg-queue control", z, name, queue });
+  const flow = [
+    onTab,
+    inner,
+    lonely,
+    control("same tab", "tab1", "onTab"),
+    control("other tab", "tab2", "onTab"),
+    control("from a subflow", "subflow1", "onTab"),
+    control("same subflow", "subflow1", "inner"),
+    control("tab into subflow", "tab1", "inner"),
+    control("other subflow", "subflow2", "inner"),
+    control("tab into subflow 2", "tab2", "lonely"),
+    control("another queue", "tab1", "missing"),
+  ];
+  const editor = loadEditor(flow);
+  assert.deepEqual(editor.controlsListedFor(onTab), ["same tab", "other tab", "from a subflow"]);
+  assert.deepEqual(editor.controlsListedFor(inner), ["same subflow"]);
+  assert.deepEqual(editor.controlsListedFor(lonely), ["msg-queue.label.no-controls"]);
+
+  // The rule is the one the control node type validates with.
+  const validate = editor.definitions["msg-queue control"].defaults.queue.validate;
+  for (const candidate of flow.filter((node) => node.type === "msg-queue control" && node.queue === "inner")) {
+    assert.equal(validate.call(candidate, "inner"), candidate.name === "same subflow", candidate.name);
+  }
+
+  // Without the control node type there is nobody to list.
+  const alone = loadEditor(flow, { files: ["msg-queue.html"] });
+  assert.deepEqual(alone.controlsListedFor(onTab), ["msg-queue.label.no-controls"]);
+});
+
 test("every node has help text and translations in English and German", () => {
   for (const [type, file] of Object.entries(nodes)) {
     const base = path.basename(file, ".js");
