@@ -77,7 +77,9 @@ git diff --check
   anlegen (oeffentlich, ohne vorbefuellte Dateien). `repository`, `bugs` und
   `homepage` in `package.json` zeigen bereits dorthin.
 - Zugang mit `gh auth status` und `npm whoami` pruefen. Keine Tokens oder
-  Konfigurationsdateien mit Zugangsdaten ausgeben.
+  Konfigurationsdateien mit Zugangsdaten ausgeben. Antwortet `npm whoami` mit
+  `E401`, ist die gespeicherte Anmeldung abgelaufen; der Benutzer meldet sich
+  dann selbst mit `npm login` neu an.
 - Nach dem Push den CI-Lauf abwarten. Er prueft zusaetzlich Windows und macOS,
   die sich lokal nicht alle testen lassen.
 - Aus dem sauberen, geprueften Release-Checkout veroeffentlichen. Der Checkout
@@ -95,8 +97,18 @@ git diff --check
 - Vor einem zweiten Versuch immer zuerst die Registry abfragen (siehe 1.): Ein
   Publish kann gelungen sein, obwohl der Link nicht mehr funktioniert, und die
   Registry nennt eine neue Version mitunter erst nach ein bis zwei Minuten.
+- Wird ein neues Paket ueber npm Staged Publishing veroeffentlicht, legt npm
+  zusaetzlich die oeffentliche Platzhalter-Version `0.0.0-stage` an
+  ([Staged publishing](https://docs.npmjs.com/staged-publishing)). Sie enthaelt
+  nur eine `package.json` und eine kurze README und stand bei 0.1.0 auch nach
+  der Freigabe weiter in der Versionsliste. Massgeblich ist, dass `latest` auf
+  die beauftragte Version zeigt.
 - Erst nach bestaetigtem npm-Erfolg den GitHub-Release mit den Release Notes
-  aus dem Changelog freischalten (`gh release create v<version> --notes-file`).
+  aus dem Changelog freischalten
+  (`gh release create v<version> --title <version> --notes-file <datei> --verify-tag`).
+  GitHub stellt Zeilenumbrueche in Release Notes als harte Umbrueche dar. Den
+  Changelog-Abschnitt deshalb mit unveraendertem Wortlaut, aber ohne Umbrueche
+  innerhalb der Absaetze uebergeben.
 
 ## 5. Veroeffentlichtes Paket und Katalog verifizieren
 
