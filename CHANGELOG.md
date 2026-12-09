@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.1 (unreleased)
+
+- Editor: a control node shows the invalid marker and its default label as
+  soon as its queue is deleted or moved out of reach, and the deploy
+  confirmation lists it. It is valid again when the queue is restored or
+  imported. Until now the editor showed this only after a reload. The label
+  also follows a renamed queue at once.
+- Editor: the dialog of a queue lists only the control nodes that can reach
+  the queue.
+
 ## 0.1.0 (2026-12-09)
 
 First version.

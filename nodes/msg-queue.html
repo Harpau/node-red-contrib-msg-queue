@@ -19,8 +19,12 @@
       const node = this;
       const list = $("#node-input-msg-queue-controls").empty();
       const controls = [];
+      // The control node type decides which queues one of its nodes can
+      // address. A control node that cannot reach this queue is not listed.
+      const controlType = RED.nodes.getType("msg-queue control");
+      const reaches = controlType ? controlType.defaults.queue.validate : null;
       RED.nodes.eachNode(function (candidate) {
-        if (candidate.type === "msg-queue control" && candidate.queue === node.id) {
+        if (candidate.type === "msg-queue control" && candidate.queue === node.id && reaches !== null && reaches.call(candidate, node.id)) {
           controls.push(candidate);
         }
       });
