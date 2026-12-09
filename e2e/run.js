@@ -24,6 +24,8 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { locateNodeRed, ROOT, NPM_OPTIONS, NOT_FOUND } = require("./node-red");
+const { queueDirectory } = require("../nodes/msg-queue");
+const { exerciseImportedFlows } = require("./regressions");
 
 const PACKAGE = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 
@@ -152,8 +154,9 @@ function buildFlows({ withQueue = true, tabDisabled = false } = {}) {
       [
         "const body = msg.payload || {};",
         "const command = body.reset ? { reset: true } : { payload: body.count };",
+        "const commands = body.repeat ? Array.from({length: body.repeat}, () => ({ ...command })) : command;",
         "msg.payload = { ok: true };",
-        'return body.via === "second" ? [null, command, msg] : [command, null, msg];',
+        'return body.via === "second" ? [null, commands, msg] : [commands, null, msg];',
       ].join("\n"),
       [["e2e00000000000c1"], ["e2e00000000000c2"], ["e2e00000000000r1"]],
       260
@@ -199,6 +202,9 @@ function buildFlows({ withQueue = true, tabDisabled = false } = {}) {
     },
     { id: SUBFLOW_QUEUE_ID, type: "msg-queue", z: SUBFLOW_ID, name: "", x: 440, y: 60, wires: [[]] },
     { id: "e2e00000000005c1", type: "msg-queue control", z: SUBFLOW_ID, name: "", queue: SUBFLOW_QUEUE_ID, x: 450, y: 120, wires: [] },
+    { id: "e2e00000000005k1", type: "complete", z: SUBFLOW_ID, scope: [SUBFLOW_QUEUE_ID], wires: [["e2e00000000005k2"]] },
+    { ...fn("e2e00000000005k2", "record subflow completion", 0,
+      ['const entry = { t: "sub-complete", payload: msg.payload };', RECORD, "return null;"].join("\n"), [], 180), z: SUBFLOW_ID },
     httpIn("e2e00000000005i1", "post", "/e2e/sub", ["e2e00000000005f1"], 660),
     fn(
       "e2e00000000005f1",
@@ -235,7 +241,7 @@ class NodeRed {
     this.port = port;
     this.base = `http://127.0.0.1:${port}`;
     this.logFile = path.join(userDir, "e2e-events.log");
-    this.queueDir = path.join(userDir, "msg-queue", QUEUE_ID);
+    this.queueDir = queueDirectory({ userDir }, QUEUE_ID);
     this.child = null;
     this.output = "";
     this.allOutput = "";
@@ -412,6 +418,7 @@ test(`msg-queue in Node-RED ${nodeRedInstall.version} on Node.js ${process.versi
 
   // The artefact that would be published, installed the way a user installs it.
   const packed = JSON.parse(execFileSync("npm", ["pack", "--json", "--pack-destination", work], { ...NPM_OPTIONS, cwd: ROOT }));
+  t.diagnostic(`npm tarball: ${packed[0].filename} (SHA-1 ${packed[0].shasum})`);
   const tarball = path.join(work, packed[0].filename);
   fs.writeFileSync(path.join(userDir, "package.json"), JSON.stringify({ name: "msg-queue-e2e-userdir", version: "0.0.0", private: true }));
   execFileSync("npm", ["install", "--no-audit", "--no-fund", "--no-update-notifier", "--offline", tarball], { ...NPM_OPTIONS, cwd: userDir });
@@ -617,6 +624,18 @@ ${extra}};
     await red.expectStatus("0 queued");
   });
 
+  await scenario("fifty release commands in one burst replace the count before the next drain", async () => {
+    red.forget();
+    await red.store(1, 50);
+    await red.expectStatus("50 queued");
+    await red.post("/e2e/control", { count: 1, repeat: 50 });
+    await waitFor("the first release", () => red.outputs().length > 0);
+    await red.expectOutputsStay([1]);
+    await red.expectStatus("49 queued");
+    await red.post("/e2e/control", { reset: true });
+    await red.expectStatus("0 queued");
+  });
+
   await scenario("a large backlog is released completely and in order", async () => {
     red.forget();
     await red.store(1, 5000);
@@ -693,11 +712,16 @@ ${extra}};
     await red.waitForOutputs([40, 41, 42]);
   });
 
-  await scenario("deleting an empty queue node leaves no directory behind", async () => {
-    await red.release(0);
-    await red.expectStatus("0 queued");
+  await scenario("a disabled empty queue retains its count and deleting it removes the journal", async () => {
+    await red.release(2);
+    await red.expectStatus("passing next 2");
+    await red.deploy(buildFlows({ tabDisabled: true }));
+    assert.ok(fs.existsSync(red.queueDir));
+    red.forget();
+    await red.deploy(buildFlows());
+    await red.expectStatus("passing next 2");
     await red.deploy(buildFlows({ withQueue: false }));
-    await waitFor("the directory to disappear", () => !fs.existsSync(red.queueDir));
+    assert.equal(fs.existsSync(red.queueDir), false, "full deploy closed and removed the empty queue");
     await red.deploy(buildFlows());
     await red.expectStatus("0 queued");
   });
@@ -705,7 +729,7 @@ ${extra}};
   await scenario("every instance of a subflow has its own queue, driven by the control node inside it", async () => {
     const sub = (body) => red.post("/e2e/sub", body);
     const subOutputs = () => red.events("sub").map((entry) => `${entry.instance}:${entry.payload}`);
-    const directory = (instance) => path.join(userDir, "msg-queue", `${SUBFLOW_INSTANCES[instance]}-${SUBFLOW_QUEUE_ID}`);
+    const directory = (instance) => queueDirectory({ userDir }, `${SUBFLOW_INSTANCES[instance]}-${SUBFLOW_QUEUE_ID}`);
     red.forget();
     await sub({ instance: "a", value: 1 });
     await sub({ instance: "a", value: 2 });
@@ -736,7 +760,34 @@ ${extra}};
     await sub({ instance: "a", count: 1 });
     await waitFor("the last message", () => subOutputs().length === 4);
     await sub({ instance: "b", count: 0 });
+
+    // Keep the template and B configured while disabling, then deleting A.
+    await sub({ instance: "a", value: 4 });
+    await waitFor("A to store its last message", () => red.events("sub-complete").some((entry) => entry.payload === 4));
+    const disabled = buildFlows();
+    disabled.find((node) => node.id === SUBFLOW_INSTANCES.a).d = true;
+    const beforeDisable = red.output.length;
+    await red.deploy(disabled);
+    assert.ok(fs.existsSync(directory("a")));
+    assert.doesNotMatch(red.output.slice(beforeDisable), /was deleted while it still held/);
+    await sub({ instance: "a", count: 1 });
+    await sub({ instance: "b", count: 1 });
+    await sub({ instance: "b", value: 12 });
+    await waitFor("B still runs while A is disabled", () => subOutputs().includes("b:12"));
+    assert.ok(!subOutputs().includes("a:4"));
+    await red.deploy(buildFlows());
+    const beforeDelete = red.output.length;
+    await red.deploy(buildFlows().filter((node) => node.id !== SUBFLOW_INSTANCES.a));
+    const warning = red.output.slice(beforeDelete).split("\n").find((line) => /was deleted while it still held 1 message/.test(line));
+    assert.ok(warning, "the deleted instance A reports its remaining message");
+    assert.ok(warning.includes(directory("a")), warning);
+    assert.ok(!warning.includes(directory("b")), warning);
+    await red.deploy(buildFlows());
+    await sub({ instance: "a", count: 1 });
+    await waitFor("restored instance A", () => subOutputs().includes("a:4"));
   });
+
+  await exerciseImportedFlows({ red, scenario, waitFor, buildFlows, fn, record: RECORD, tab: TAB_ID, pkg: PACKAGE.name });
 
   await scenario("the msgQueueDir setting moves the storage", async () => {
     await red.stop();
@@ -749,7 +800,7 @@ ${extra}};
     await red.expectStatus("0 queued");
     await red.store(1, 2);
     await red.expectStatus("2 queued");
-    assert.ok(fs.readdirSync(path.join(custom, QUEUE_ID)).some((name) => name.endsWith(".mqj")));
+    assert.ok(fs.readdirSync(queueDirectory({ userDir, msgQueueDir: custom }, QUEUE_ID)).some((name) => name.endsWith(".mqj")));
     assert.equal(fs.existsSync(red.queueDir), false, "nothing is written to the default location");
     await red.stop();
     red.forget();

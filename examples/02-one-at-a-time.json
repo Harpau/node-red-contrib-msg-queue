@@ -143,7 +143,7 @@
         "type": "comment",
         "z": "c0ffee0000000200",
         "name": "Start, and empty the queue, with a second control node",
-        "info": "\"start\" releases the first job. It also fires by itself one second after Node-RED has started: a job that was being worked on when Node-RED stopped cannot ask for the next one, so the work would otherwise stand still after a restart.\n\n\"empty the queue\" discards all waiting jobs.",
+        "info": "Click \"start\" once to begin. Each finished job releases the next one. After a restart a saved release count of 1 already allows the next job through. If a job was interrupted, first check its outcome. Click \"start\" only when the worker is idle and the queue has no release left.\n\n\"empty the queue\" discards all waiting jobs.",
         "x": 250,
         "y": 240,
         "wires": []
@@ -152,7 +152,7 @@
         "id": "c0ffee0000000207",
         "type": "inject",
         "z": "c0ffee0000000200",
-        "name": "start (also at startup)",
+        "name": "start",
         "props": [
             {
                 "p": "payload"
@@ -160,8 +160,7 @@
         ],
         "repeat": "",
         "crontab": "",
-        "once": true,
-        "onceDelay": 1,
+        "once": false,
         "topic": "",
         "payload": "1",
         "payloadType": "num",

@@ -32,8 +32,7 @@
   </p>
   <ul>
     <li>
-      If at least that many messages are stored, the oldest ones are sent at
-      once.
+      Stored messages are released in order, at most one per event loop turn.
     </li>
     <li>
       If fewer are stored, all of them are sent, and the next messages that
@@ -51,24 +50,32 @@
 
   <h4>What survives a restart</h4>
   <p>
-    The stored messages and the remaining release count. Both are written to
-    <code>msg-queue/&lt;node id&gt;</code> in the Node-RED user directory. Set
+    The stored messages and the remaining release count. Each queue has a
+    separate directory under <code>msg-queue</code> in the Node-RED user directory. Set
     <code>msgQueueDir</code> in <code>settings.js</code> to use another base
     directory. A deploy, a restart of Node-RED, a reboot and a crash of the
     Node-RED process do not lose stored messages, and a message that has left
     the node is not sent a second time.
   </p>
   <p>
+    If an older queue directory could belong to several node IDs, startup
+    reports both paths. Stop Node-RED, back up the directory and establish
+    which queue owns it before moving it to that queue’s new path.
+  </p>
+  <p>
     After a power failure or a crash of the operating system, the changes of
     the last moments may be missing: a message that arrived just before, or
     the note that a message has already been sent, in which case that message
-    is sent again after the restart.
+    is sent again after the restart. On Windows newly created directories or
+    segments can also be lost because their directory entries cannot be flushed separately.
   </p>
 
   <h4>What is stored</h4>
   <p>
     The whole message, including Buffers, Dates, typed arrays, Maps, Sets and
-    <code>undefined</code> values. Parts that cannot exist outside the running
+    <code>undefined</code> values. Errors retain their own enumerable data
+    fields, such as <code>code</code> and <code>syscall</code>.
+    Parts that cannot exist outside the running
     process are removed before the message is stored and named in a warning:
     functions and the <code>req</code> and <code>res</code> objects of an HTTP
     request, for example. Objects of your own classes come back as plain
@@ -82,7 +89,9 @@
     released. A <code>complete</code> node fires for a stored message once it
     is safely on disk. If a message cannot be stored, for example because the
     disk is full, the node reports an error that a <code>catch</code> node
-    receives together with the message.
+    receives together with the message. If the release state cannot be
+    written, the release pauses. Once storage is available, a new positive
+    release count resumes it.
   </p>
 
   <h4>Deleting the node</h4>

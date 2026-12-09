@@ -1,0 +1,142 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+// Drive the actual inject nodes through their editor endpoint, so these flows
+// also run unchanged after a full deploy or a restart.
+function inject(red, id, payload) {
+  const body = payload === undefined ? {} : { __user_inject_props__: [{ p: "payload", v: payload, vt: "str" }] };
+  return red.post(`/inject/${id}`, body);
+}
+
+async function exerciseImportedFlows({ red, scenario, waitFor, buildFlows, fn, record, tab, pkg }) {
+  function button(id, target, payload, payloadType = "str") {
+    return { id, z: tab, type: "inject", props: [{ p: "payload" }], payload, payloadType, wires: [[target]] };
+  }
+
+  function observer(id, expression, z = tab) {
+    return { ...fn(id, id, 0, `const entry = ${expression};\n${record}\nreturn null;`, [], 120), z };
+  }
+
+  await scenario("imported queues with similar node ids retain distinct outputs across deploy and restart", async () => {
+    const ids = ["linie A", "linie_A", "ARCHIV", "archiv"];
+    const flows = buildFlows();
+    for (const [i, id] of ids.entries()) {
+      flows.push(
+        { id, z: tab, type: "msg-queue", wires: [[`collector-${i}`]] },
+        { id: `control-${i}`, z: tab, type: "msg-queue control", queue: id, wires: [] },
+        button(`store-${i}`, id, id),
+        button(`release-${i}`, `control-${i}`, "1", "num"),
+        observer(`collector-${i}`, `{t:"isolated", destination:${JSON.stringify(id)}, payload:msg.payload}`),
+        { id: `complete-${i}`, z: tab, type: "complete", scope: [id], wires: [["stores-received"]] }
+      );
+    }
+    flows.push(observer("stores-received", '{t:"isolated-store", payload:msg.payload}'));
+    await red.deploy(flows);
+    for (const change of ["deploy", "restart"]) {
+      red.forget();
+      for (let i = 0; i < ids.length; i++) {
+        await inject(red, `store-${i}`, `${change} ${i}`);
+      }
+      await waitFor("each original queue to confirm its message", () => red.events("isolated-store").length === ids.length);
+      if (change === "deploy") {
+        await red.deploy(flows);
+      } else {
+        await red.stop();
+        await red.start();
+      }
+      for (let i = 0; i < ids.length; i++) {
+        await inject(red, `release-${i}`);
+        const entries = await waitFor("released message", () => {
+          const outputs = red.events("isolated");
+          return outputs.length > i && outputs;
+        });
+        assert.deepEqual(entries[i], { t: "isolated", destination: ids[i], payload: `${change} ${i}` });
+      }
+    }
+  });
+
+  await scenario("Function-node data and Error fields survive removal of callbacks and a restart", async () => {
+    const flows = buildFlows();
+    flows.push(
+      button("emit-function-message", "build-function-message", "nested"),
+      fn("build-function-message", "create in Function context", 1, [
+        'if (msg.payload === "new") return { payload: 43, callback() {} };',
+        'msg.payload = { value: 42, callback() {} };',
+        'msg.systemError = Object.assign(new Error("disk"), { code: "ENOSPC", syscall: "write" });',
+        'msg.lookup = new Map([["payload", msg.payload]]);',
+        'msg.cycle = msg;',
+        'return msg;',
+      ].join("\n"), [["function-queue"]], 120),
+      { id: "function-queue", type: "msg-queue", z: tab, wires: [["function-output"]] },
+      { id: "function-release", type: "msg-queue control", z: tab, queue: "function-queue", wires: [] },
+      button("release-function-messages", "function-release", "2", "num"),
+      { id: "function-complete", type: "complete", z: tab, scope: ["function-queue"], wires: [["function-stored"]] },
+      observer("function-stored", '{t:"function-stored"}'),
+      observer("function-output", `{t:"function-output", value:typeof msg.payload === "object" ? msg.payload.value : msg.payload,
+        rootCallback: "callback" in msg, nestedCallback: typeof msg.payload === "object" && "callback" in msg.payload,
+        error:msg.systemError && [Object.prototype.toString.call(msg.systemError), msg.systemError.message, msg.systemError.code, msg.systemError.syscall],
+        aliases: !!msg.lookup && msg.lookup.get("payload") === msg.payload && msg.cycle === msg}`)
+    );
+    await red.deploy(flows);
+    red.forget();
+    const before = red.output.length;
+    await inject(red, "emit-function-message", "nested");
+    await inject(red, "emit-function-message", "new");
+    await waitFor("the two Function messages to complete or fail", () => red.events("function-stored").length + red.events("error").length >= 2);
+    assert.deepEqual(red.events("error"), []);
+    const dropped = red.output.slice(before).split("\n").filter((line) => line.includes("removed before queueing:"));
+    assert.deepEqual(dropped.map((line) => line.split("removed before queueing: ")[1]).sort(), ["msg.callback", "msg.payload.callback"]);
+    await red.stop();
+    await red.start();
+    await inject(red, "release-function-messages");
+    await waitFor("both Function messages to return", () => red.events("function-output").length === 2);
+    assert.deepEqual(red.events("function-output"), [
+      { t: "function-output", value: 42, rootCallback: false, nestedCallback: false, error: ["[object Error]", "disk", "ENOSPC", "write"], aliases: true },
+      { t: "function-output", value: 43, rootCallback: false, nestedCallback: false, aliases: false },
+    ]);
+  });
+
+  await scenario("the installed one-at-a-time example keeps work serial across restart", async () => {
+    const file = path.join(red.userDir, "node_modules", pkg, "examples", "02-one-at-a-time.json");
+    const example = JSON.parse(fs.readFileSync(file, "utf8"));
+    const queue = example.find((node) => node.type === "msg-queue");
+    const worker = example.find((node) => node.type === "delay");
+    const submit = example.find((node) => node.type === "inject" && node.wires[0].includes(queue.id));
+    const start = example.find((node) => node.type === "inject" && node.payloadType === "num" && node.payload === "1");
+    // Taps on existing wires observe the real worker and its feedback loop.
+    queue.wires[0].push("observe-start");
+    worker.wires[0].push("observe-finish");
+    example.push(
+      observer("observe-start", '{t:"job", stage:"start", payload:msg.payload}', queue.z),
+      observer("observe-finish", '{t:"job", stage:"finish", payload:msg.payload}', queue.z),
+      { id: "example-status", type: "status", z: queue.z, scope: [queue.id], wires: [["observe-example-status"]] },
+      observer("observe-example-status", '{t:"example-status", text:msg.status.text}', queue.z)
+    );
+    await red.deploy(buildFlows().concat(example));
+    const status = (text) => waitFor(text, () => red.events("example-status").at(-1)?.text === text);
+    red.forget();
+    await inject(red, submit.id, "manual");
+    await status("1 queued");
+    assert.deepEqual(red.events("job"), []);
+    await inject(red, start.id);
+    await waitFor("the manually started job to finish", () => red.events("job").some((event) => event.stage === "finish"));
+    await status("passing next 1");
+    assert.deepEqual(red.events("job").map((event) => event.stage), ["start", "finish"]);
+    await red.stop();
+    red.forget();
+    await red.start();
+    await inject(red, submit.id, "A");
+    await inject(red, submit.id, "B");
+    await waitFor("two finished jobs", () => red.events("job").length >= 4);
+    assert.deepEqual(red.events("job").map((event) => `${event.stage} ${event.payload}`), [
+      "start A", "finish A", "start B", "finish B",
+    ]);
+  });
+
+  await red.deploy(buildFlows());
+}
+
+module.exports = { exerciseImportedFlows };

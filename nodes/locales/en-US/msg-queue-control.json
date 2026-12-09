@@ -3,7 +3,7 @@
     "label": {
       "queue": "Queue",
       "select": "Select a msg queue node",
-      "missing": "missing node (__id__)",
+      "missing": "invalid queue target (__id__)",
       "none": "There is no msg queue node to select yet. Add one to a flow first.",
       "control-of": "control: __name__"
     },

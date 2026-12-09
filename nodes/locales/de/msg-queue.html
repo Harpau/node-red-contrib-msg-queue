@@ -33,8 +33,8 @@
   </p>
   <ul>
     <li>
-      Sind mindestens so viele Nachrichten gespeichert, werden die ältesten
-      sofort gesendet.
+      Gespeicherte Nachrichten werden in ihrer Reihenfolge ausgegeben,
+      höchstens eine pro Durchlauf der Ereignisschleife.
     </li>
     <li>
       Sind weniger gespeichert, werden alle gesendet, und die nächsten
@@ -54,8 +54,8 @@
 
   <h4>Was einen Neustart übersteht</h4>
   <p>
-    Die gespeicherten Nachrichten und die verbleibende Ausgabe-Anzahl. Beides
-    liegt unter <code>msg-queue/&lt;Node-ID&gt;</code> im
+    Die gespeicherten Nachrichten und die verbleibende Ausgabe-Anzahl. Jede
+    Queue hat ein eigenes Verzeichnis unter <code>msg-queue</code> im
     Node-RED-Benutzerverzeichnis. Mit <code>msgQueueDir</code> in
     <code>settings.js</code> lässt sich ein anderes Basisverzeichnis festlegen.
     Ein Deploy, ein Neustart von Node-RED, ein Neustart des Rechners und ein
@@ -64,17 +64,27 @@
     gesendet.
   </p>
   <p>
+    Könnte ein älteres Queue-Verzeichnis zu mehreren Node-IDs gehören,
+    meldet der Node beim Start beide Pfade. Node-RED anhalten, das Verzeichnis
+    sichern und die Eigentümerschaft klären, bevor es zum neuen Pfad der
+    zugehörigen Queue verschoben wird.
+  </p>
+  <p>
     Nach einem Stromausfall oder einem Absturz des Betriebssystems können die
     Änderungen der letzten Augenblicke fehlen: eine unmittelbar zuvor
     eingetroffene Nachricht oder der Vermerk, dass eine Nachricht bereits
     gesendet wurde. Im zweiten Fall wird diese Nachricht nach dem Neustart
-    erneut gesendet.
+    erneut gesendet. Unter Windows können auch neu angelegte Verzeichnisse
+    oder Segmente verloren gehen, weil sich ihre Verzeichniseinträge nicht
+    separat auf den Datenträger schreiben lassen.
   </p>
 
   <h4>Was gespeichert wird</h4>
   <p>
     Die gesamte Nachricht, einschließlich Buffern, Datumswerten, typisierten
-    Arrays, Maps, Sets und <code>undefined</code>-Werten. Teile, die außerhalb
+    Arrays, Maps, Sets und <code>undefined</code>-Werten. Bei Fehlerobjekten
+    bleiben eigene aufzählbare Datenfelder wie <code>code</code> und
+    <code>syscall</code> erhalten. Teile, die außerhalb
     des laufenden Prozesses nicht existieren können, werden vor dem Speichern
     entfernt und in einer Warnung genannt, zum Beispiel Funktionen sowie die
     Objekte <code>req</code> und <code>res</code> einer HTTP-Anfrage. Objekte
@@ -90,7 +100,9 @@
     gespeicherte Nachricht aus, sobald sie sicher auf dem Datenträger liegt.
     Lässt sich eine Nachricht nicht speichern, etwa weil der Datenträger voll
     ist, meldet der Node einen Fehler, den ein Node <code>catch</code> zusammen
-    mit der Nachricht erhält.
+    mit der Nachricht erhält. Lässt sich der Ausgabezustand nicht schreiben,
+    pausiert die Ausgabe. Sobald der Speicher wieder funktioniert, setzt ein
+    neuer positiver Ausgabebefehl sie fort.
   </p>
 
   <h4>Löschen des Nodes</h4>

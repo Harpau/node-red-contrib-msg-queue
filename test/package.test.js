@@ -4,9 +4,12 @@
 // editor files, translations and examples.
 
 const assert = require("node:assert/strict");
+const { execSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const vm = require("node:vm");
 
 const ROOT = path.resolve(__dirname, "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
@@ -112,9 +115,36 @@ test("package.json, runtime files and editor files agree on the node types", () 
   }
 });
 
-test("the control node refers to the queue by its node type", () => {
+test("the editor accepts only queues reachable from the control node", () => {
   const html = read("nodes", "msg-queue-control.html");
-  assert.match(html, /queue: \{ value: "", type: "msg-queue", required: true \}/);
+  const targets = [
+    { id: "local", type: "msg-queue", z: "tab1" },
+    { id: "remote", type: "msg-queue", z: "tab2" },
+    { id: "inner", type: "msg-queue", z: "subflow1" },
+    { id: "otherInner", type: "msg-queue", z: "subflow2" },
+    { id: "debug", type: "debug", z: "tab1" },
+  ];
+  let definition;
+  const nodes = {
+    registerType(type, def) {
+      definition = def;
+    },
+    node(id) {
+      return targets.find((node) => node.id === id);
+    },
+    subflow(id) {
+      return id === "subflow1" || id === "subflow2";
+    },
+  };
+  vm.runInNewContext(html.match(/<script type="text\/javascript">([\s\S]*?)<\/script>/)[1], { RED: { nodes } });
+  const property = definition.defaults.queue;
+  assert.equal(property.type, "msg-queue", "Node-RED remaps typed node references on copy and import");
+  assert.equal(property.required, true);
+  for (const [source, allowed] of [["tab1", ["local", "remote"]], ["subflow1", ["local", "remote", "inner"]]]) {
+    for (const id of [...targets.map((node) => node.id), "", "missing"]) {
+      assert.equal(property.validate.call({ z: source }, id), allowed.includes(id), `${source} -> ${id}`);
+    }
+  }
   // An input with the id of the property would make the editor treat the
   // queue as a config node when the dialog is saved, which fails.
   assert.doesNotMatch(html, /id="node-input-queue"/);
@@ -237,6 +267,23 @@ test("the README documents the nodes, the guarantees and the limits", () => {
   for (const name of fs.readdirSync(path.join(ROOT, "examples"))) {
     assert.ok(readme.includes(path.basename(name, ".json")), `README describes the example ${name}`);
   }
+});
+
+test("the README command prints the directory name a queue really uses", () => {
+  const { queueDirectory } = require("../lib/queue-directory");
+  const readme = read("README.md");
+  const shown = /```bash\r?\n(node -p "[^"\r\n]+" (\S+))\r?\n```\r?\n\r?\n```text\r?\n(~[0-9a-f]{64})\r?\n```/.exec(readme);
+  assert.ok(shown, "the README shows the command and its output");
+  const [, command, id, name] = shown;
+  assert.equal(name, path.basename(queueDirectory({ userDir: ROOT }, id)));
+  // Run as written, in the default shell of the platform, with this Node.js.
+  const printed = execSync(command.replace(/^node /, `"${process.execPath}" `), { encoding: "utf8" }).trim();
+  assert.equal(printed, name);
+
+  // The same rule for a queue inside a subflow instance, as the README says.
+  const inSubflow = "5f3c1a9be21d48a7-a1b2c3d4e5f60718";
+  const hash = createHash("sha256").update(inSubflow, "utf16le").digest("hex");
+  assert.equal(path.basename(queueDirectory({ userDir: ROOT }, inSubflow)), `~${hash}`);
 });
 
 test("the changelog has an entry for the current version", () => {

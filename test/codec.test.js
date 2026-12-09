@@ -5,6 +5,8 @@ const { EventEmitter } = require("node:events");
 const http = require("node:http");
 const net = require("node:net");
 const test = require("node:test");
+const vm = require("node:vm");
+const v8 = require("node:v8");
 
 const codec = require("../lib/codec");
 
@@ -97,6 +99,45 @@ test("objects of user classes come back as plain objects", () => {
   assert.deepEqual(dropped, []);
   assert.deepEqual(out.payload, { value: 3 });
   assert.equal(Object.getPrototypeOf(out.payload), Object.prototype);
+});
+
+test("dense arrays keep their compact wire representation, even on the sanitizing path", () => {
+  const values = [];
+  for (let i = 0; i < 1000; i++) {
+    values.push(i);
+  }
+  const msg = { payload: values };
+  const cleanSize = v8.serialize(msg).length;
+  const { msg: out, buffer, dropped } = roundTrip({ ...msg, callback() {} });
+  assert.equal(buffer.length, cleanSize);
+  assert.deepEqual(out, msg);
+  assert.deepEqual(dropped, ["msg.callback"]);
+});
+
+test("a class instance and its aliases read each stored getter once", () => {
+  class Reading {}
+  const instance = new Reading();
+  const samples = ["first", "second"];
+  const child = { get sample() { return samples.shift(); } };
+  Object.defineProperty(instance, "reading", { enumerable: true, get() { return child; } });
+  instance.self = instance;
+  const { msg, dropped } = roundTrip({ payload: instance, alias: instance, child });
+  assert.deepEqual(dropped, []);
+  assert.equal(msg.payload.reading.sample, "first");
+  assert.deepEqual(samples, ["second"]);
+  assert.equal(msg.payload.reading, msg.child);
+  assert.equal(msg.payload, msg.alias);
+  assert.equal(msg.payload.self, msg.payload);
+});
+
+test("objects bound to a runtime keep their ordinary siblings", () => {
+  const foreign = vm.runInNewContext(`({
+    promise: Promise.resolve(1), weak: new WeakRef({}), proxy: new Proxy({value:2}, {}),
+    args: (function() { return arguments; })(3), shared: new SharedArrayBuffer(8)
+  })`);
+  const { msg, dropped } = roundTrip({ keep: "x", ...foreign });
+  assert.deepEqual(msg, { keep: "x" });
+  assert.deepEqual(dropped.sort(), ["msg.args", "msg.promise", "msg.proxy", "msg.shared", "msg.weak"]);
 });
 
 test("functions and other values that cannot be stored are left out and reported", () => {
@@ -202,6 +243,67 @@ test("a stored message does not share memory with the buffer it was read from", 
 
 test("an unknown codec is rejected", () => {
   assert.throws(() => codec.decode(Buffer.from("x"), 99), /unknown message codec 99/);
+});
+
+test("Function-node objects from another context keep their data, aliases, and cycles", () => {
+  const foreign = vm.runInNewContext(`(() => {
+    const data = { value: 42, callback() {} };
+    const msg = { payload: data, lookup: new Map([[data, new Set([data])]]) };
+    data.root = msg;
+    return msg;
+  })()`);
+  const { msg, dropped } = roundTrip(foreign);
+  assert.deepEqual(dropped, ["msg.payload.callback"]);
+  assert.equal(msg.payload.value, 42);
+  assert.equal(msg.payload.root, msg);
+  assert.equal(Object.hasOwn(msg.payload, "callback"), false);
+  assert.deepEqual([...msg.lookup.keys()], [msg.payload]);
+  assert.ok(msg.lookup.get(msg.payload).has(msg.payload));
+
+  const nested = roundTrip({ payload: vm.runInNewContext("({ value: 42, callback() {} })") });
+  assert.deepEqual(nested.msg.payload, { value: 42 });
+  assert.deepEqual(nested.dropped, ["msg.payload.callback"]);
+});
+
+test("error fields keep nested errors, graph references, and property names", () => {
+  const error = vm.runInNewContext("new RangeError('disk full')");
+  const inner = Object.assign(new TypeError("write failed"), { syscall: "write" });
+  Object.defineProperty(error, "cause", { value: inner, configurable: true, writable: true });
+  const input = { payload: error, inner, alias: error };
+  error.code = "ENOSPC";
+  error.context = input;
+  inner.callback = () => {};
+  Object.defineProperty(error, "__proto__", { value: { legitimate: true }, enumerable: true });
+  const { msg, dropped } = roundTrip(input);
+  const restored = msg.payload;
+  assert.ok(restored instanceof RangeError);
+  assert.ok(restored.cause instanceof TypeError);
+  assert.equal(restored.message, "disk full");
+  assert.equal(restored.stack, error.stack);
+  assert.equal(restored.code, "ENOSPC");
+  assert.equal(restored.cause.syscall, "write");
+  assert.equal(restored.cause, msg.inner);
+  assert.equal(restored.context, msg);
+  assert.equal(msg.alias, restored);
+  assert.equal(Object.getOwnPropertyDescriptor(restored, "cause").enumerable, false);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(restored, "__proto__").value, { legitimate: true });
+  assert.deepEqual(dropped, ["msg.payload.cause.callback"]);
+});
+
+test("nested aggregate errors keep their native type and their error list", () => {
+  const inner = Object.assign(new TypeError("write failed"), { syscall: "write" });
+  const aggregate = new AggregateError([inner], "failed operations");
+  aggregate.code = "EIO";
+  aggregate.cause = aggregate;
+  const { msg, dropped } = roundTrip({ payload: aggregate, inner });
+  assert.deepEqual(dropped, []);
+  assert.ok(msg.payload instanceof AggregateError);
+  assert.equal(msg.payload.message, "failed operations");
+  assert.equal(msg.payload.code, "EIO");
+  assert.equal(msg.payload.errors[0], msg.inner);
+  assert.equal(msg.inner.syscall, "write");
+  assert.equal(msg.payload.cause, msg.payload);
+  assert.equal(Object.getOwnPropertyDescriptor(msg.payload, "errors").enumerable, false);
 });
 
 test("corrupt data is rejected", () => {

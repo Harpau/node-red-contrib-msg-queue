@@ -4,6 +4,11 @@
 
 - README.md beschreibt das oeffentliche Verhalten und die Zusagen an Nutzer;
   diese Datei beschreibt Aufbau, Invarianten und Arbeitsregeln.
+- [docs/ABNAHME-0.1.0.md](docs/ABNAHME-0.1.0.md) haelt die Abnahme von 0.1.0
+  fest: die 15 Befunde der Revision mit Korrektur und Testnachweis, die
+  Release-Pruefungen und das gepruefte Archiv.
+  [docs/BEHEBUNGSPLAN.md](docs/BEHEBUNGSPLAN.md) ist der zugehoerige,
+  umgesetzte Plan. Beide sind datierte Momentaufnahmen, keine offenen Aufgaben.
 - Vor Release-Arbeiten [docs/RELEASING.md](docs/RELEASING.md) lesen.
 - Danach `git status --short --branch`, `git log -5 --oneline`, `package.json`
   und `CHANGELOG.md` pruefen. Lokale Aenderungen nicht ueberschreiben.
@@ -31,6 +36,14 @@ eine gezaehlte Anzahl Nachrichten auf Anforderung ausgibt.
 - Fuehrt eine Ausgabe-Anzahl. Eine neue Queue beginnt mit 0.
 - Ist die Queue leer und die Anzahl groesser 0, wird eine eintreffende
   Nachricht direkt und unveraendert durchgeleitet (nicht gespeichert).
+- Gespeicherte Nachrichten verlassen den Node ueber eine geplante
+  Ausgaberoutine, hoechstens eine pro Durchlauf der Event-Loop. Das gilt auch,
+  wenn mehrere Steuerbefehle zusammen eintreffen: Ein Steuerbefehl setzt nur
+  die Anzahl und gibt selbst nichts aus.
+- Laesst sich der Ausgabezustand nicht schreiben, pausiert die Ausgabe vor der
+  betroffenen Nachricht. Ein neuer positiver Steuerbefehl setzt sie fort,
+  ebenso ein erfolgreich gespeicherter Eingang, solange noch eine Anzahl offen
+  ist.
 - Nachrichten und Ausgabe-Anzahl ueberstehen Deploy, Neustart von Node-RED,
   Neustart des Rechners und einen Absturz des Node-RED-Prozesses.
 
@@ -38,29 +51,43 @@ eine gezaehlte Anzahl Nachrichten auf Anforderung ausgibt.
 
 - Ein Eingang, kein Ausgang. Verweist ueber die Eigenschaft `queue` auf die
   Node-ID einer Queue. Beliebig viele Steuerungs-Nodes je Queue.
-- `msg.payload` als ganze Zahl ab 0 (oder Ziffernfolge als String) setzt die
-  Ausgabe-Anzahl und ersetzt den Rest der bisherigen; 0 stoppt.
+- `msg.payload` setzt die Ausgabe-Anzahl und ersetzt den Rest der bisherigen;
+  0 stoppt. Gueltig ist eine ganze Zahl von 0 bis `Number.MAX_SAFE_INTEGER`
+  oder ein String, der nur aus Ziffern besteht und in diesem Bereich liegt
+  (`"008"` ist 8). Leerraum, auch ein Zeilenumbruch am Ende, macht den String
+  ungueltig.
 - `msg.reset` (Eigenschaft vorhanden, Wert egal) leert die Queue und setzt die
   Anzahl auf 0; `msg.payload` wird dann ignoriert.
-- Alles andere ist ein Fehler ueber `done(err)` (fuer `catch`-Nodes) und laesst
+- Eine ungueltige Eingabe, ein fehlendes Ziel und ein abgewiesener
+  Schreibzugriff sind Fehler ueber `done(err)` (fuer `catch`-Nodes) und lassen
   die Queue unveraendert.
 
 Diese Semantik ist mit dem Benutzer abgestimmt. Nicht ohne Auftrag aendern.
 
 ## Aufbau
 
-- `nodes/msg-queue.js`: Node-Logik (Durchleiten, Ausgabe, Status, Abschluss).
+- `nodes/msg-queue.js`: Node-Logik (Durchleiten, geplante Ausgabe, Status,
+  Abschluss, Aufraeumen beim Loeschen).
 - `nodes/msg-queue-control.js`: Steuerungs-Node; ruft `setReleaseCount` und
   `resetQueue` des Queue-Nodes auf.
 - `lib/journal.js`: persistenter Speicher (Segmentdateien, Wiederherstellung).
-  Das Dateiformat steht im Kopfkommentar.
-- `lib/codec.js`: Serialisierung der Nachrichten (V8-Format) und Entfernen
-  nicht speicherbarer Teile.
+  Das Dateiformat steht im Kopfkommentar. `changeState` bindet Entnahme und
+  Ausgabe-Anzahl an den geschriebenen State-Datensatz.
+- `lib/codec.js`: Bereinigung und Serialisierung der Nachrichten (V8-Format,
+  Codec 1 und 2).
+- `lib/queue-directory.js`: Verzeichnisname einer Queue und Umgang mit
+  Verzeichnissen nach dem frueheren Namensschema.
 - `lib/crc32.js`: CRC-32, nutzt `zlib.crc32`, wo vorhanden.
 - `nodes/*.html`, `nodes/locales/{en-US,de}`: Editor, Hilfetexte, Texte.
-- `test/*.test.js`: Unit-Tests ohne Node-RED. `test/support.js` enthaelt die
-  Laufzeit-Attrappe.
+- `test/*.test.js`: Unit-Tests ohne Node-RED. `journal-io` injiziert
+  fsync-Fehler an Dateien und Verzeichnissen ueber eine Dateisystem-Attrappe
+  und prueft Wiederherstellung und Formatversionen, `identity` prueft
+  Verzeichnisse und Lebenszyklus, `upgrade` den Lesepfad fuer Format 1 und
+  eine Nachricht, die groesser ist als ein Segment. `test/support.js`
+  enthaelt die Laufzeit-Attrappe.
 - `e2e/run.js`: End-to-End-Test gegen ein echtes Node-RED.
+  `e2e/regressions.js`: Szenarien zu Befunden der Revision (importierte Flows
+  mit aehnlichen IDs, Function-Node, Beispiel-Flow).
   `e2e/dev.js`: lokales Node-RED zum Ausprobieren (`npm run dev`).
 
 ## Invarianten des Speichers
@@ -71,41 +98,94 @@ einen Test, der den Fehlerfall zeigt.
 - Jede Aenderung wird als Datensatz angehaengt und synchron an das
   Betriebssystem uebergeben (`writevSync`), bevor der Node weiterarbeitet.
   Deshalb verliert ein Absturz des Node-RED-Prozesses nichts.
-- Der Vermerk ueber eine Ausgabe (State-Datensatz mit `head` und `remaining`)
-  wird geschrieben, bevor die Nachricht gesendet wird. Deshalb wird eine
-  Nachricht nach einem Neustart nicht erneut gesendet.
+- Entnahme, Aenderung der Ausgabe-Anzahl, Direktdurchleitung und Reset gelten
+  erst, wenn ihr State-Datensatz (`head`, `next`, `remaining`) geschrieben ist
+  (`Journal.changeState`). Der Node sendet eine Nachricht erst danach; deshalb
+  wird sie nach einem Neustart nicht erneut gesendet. Wird das Schreiben
+  abgewiesen, stellt das Journal Leseposition, Laenge und Anzahl wieder her,
+  und der Node sendet nichts und meldet den Fehler.
 - `fsync` laeuft asynchron und gebuendelt, standardmaessig 100 ms nach der
   ersten ungesicherten Aenderung. `done()` einer gespeicherten Nachricht wird
-  erst danach aufgerufen. Nicht auf "fsync nach jedem Schreiben ohne Pause"
-  umstellen: Auf macOS und Windows blockiert ein Schreibzugriff, der die Datei
-  vergroessert, solange ein fsync auf derselben Datei laeuft.
+  erst danach aufgerufen. Jeder wartende Eingang wird genau einmal
+  abgeschlossen: mit Erfolg, sobald sein Schreibstand gesichert ist, sonst mit
+  dem Fehler. Schreibvorgaenge, die waehrend eines fehlgeschlagenen fsync
+  hinzukamen, erhalten einen eigenen Versuch. Nicht auf "fsync nach jedem
+  Schreiben ohne Pause" umstellen: Auf macOS und Windows blockiert ein
+  Schreibzugriff, der die Datei vergroessert, solange ein fsync auf derselben
+  Datei laeuft.
+- Neue Verzeichnisse und der Name einer neuen Segmentdatei werden auf POSIX
+  per fsync des Verzeichnisses gesichert, der Name eines Segments, bevor sein
+  erster Datensatz geschrieben wird. Fehler dabei werden gemeldet, nicht
+  uebergangen. Unter Windows bietet Node.js dafuer keinen Weg; die README
+  nennt die Folge.
 - Jede Segmentdatei beginnt mit einem State-Datensatz. Aeltere Segmente werden
   erst geloescht, wenn der State, der ihre Nachrichten als ausgegeben vermerkt,
   per fsync gesichert ist.
+- Laesst sich nach einem gescheiterten Segmentwechsel die angefangene Datei
+  nicht sicher entfernen, sperrt sich das Journal bis zum erneuten Oeffnen der
+  Queue (`_blockedError`): Spaetere Eintraege im alten Segment koennten nach
+  einem Neustart sonst verdeckt sein.
 - Sequenznummern steigen ueber die gesamte Lebensdauer einer Queue und werden
   nie wiederverwendet (`next` im State-Datensatz).
 - Jeder Datensatz hat eine CRC-32. Ein unvollstaendiger Datensatz am Ende der
-  neuesten Datei wird beim Start abgeschnitten; Schaeden an anderer Stelle
-  werden uebersprungen und als Fehler gemeldet.
+  neuesten Datei wird beim Start abgeschnitten; Schaeden an anderer Stelle,
+  auch ein zu kurzes aelteres Segment, werden uebersprungen und als Fehler
+  gemeldet.
+- Beim Oeffnen werden zuerst alle Segmente nur gelesen und ihre
+  Formatversionen geprueft. Erst danach wird abgeschnitten, entfernt oder
+  geschrieben. Eine unbekannte Version wird abgelehnt, ohne Dateien zu
+  veraendern.
+- `FORMAT_VERSION` ist 2. Format 1 (Stand `ebf679f`) wird gelesen; beim ersten
+  Oeffnen eines solchen Journals beginnt ein neues Segment im Format 2, bevor
+  etwas Neues geschrieben wird. Ein aelterer Stand liest Format 2 nicht, der
+  Rueckweg fuehrt nur ueber eine Sicherung. Aenderungen am Dateiformat erhoehen
+  `FORMAT_VERSION` und brauchen einen Lesepfad fuer vorhandene Daten.
+- Nachrichten werden vor dem Speichern immer bereinigt und kopiert, ohne
+  Schnellpfad. Gewoehnliche Objekte werden an ihren eigenen aufzaehlbaren
+  Schluesseln kopiert, nicht am Prototyp erkannt: Objekte aus dem
+  JavaScript-Kontext eines Function-Nodes haben einen anderen
+  `Object.prototype`. Codec 1 ist ein V8-Wert, Codec 2 fuehrt zusaetzlich die
+  eigenen Felder von Error-Objekten im selben Objektgraphen.
 - Gelesene Nutzdaten werden kopiert: `v8.deserialize` liefert Buffer, die auf
   den Eingabepuffer zeigen.
 - Der Queue-Node gibt pro Durchlauf der Event-Loop eine Nachricht aus
-  (`DRAIN_BATCH`). Ein groesserer Wert vergroessert die Zahl der Nachrichten,
-  die bei einem Absturz unterwegs verloren gehen koennen.
-- Das Verzeichnis einer Queue wird nur geloescht, wenn der Node entfernt wurde
-  und die Queue leer ist. Node-RED meldet auch deaktivierte Nodes als
-  "removed"; gespeicherte Nachrichten werden nie automatisch geloescht.
-- Aenderungen am Dateiformat erhoehen `FORMAT_VERSION` und brauchen einen
-  Lesepfad fuer vorhandene Daten. Eine unbekannte Version wird abgelehnt, ohne
-  Dateien zu veraendern.
+  (`DRAIN_BATCH`), immer ueber `scheduleDrain`. Ein groesserer Wert
+  vergroessert die Zahl der Nachrichten, die bei einem Absturz unterwegs
+  verloren gehen koennen.
+- Der Verzeichnisname einer Queue ist `~` gefolgt vom SHA-256 ueber die
+  Node-ID in UTF-16LE (`queueDirectory`). Die README nennt die Regel mit einem
+  Beispiel; ein Test haelt beides zusammen.
+- Ein Verzeichnis nach dem Schema von `ebf679f` (bereinigte Node-ID) wird nur
+  weiterverwendet, wenn sein Name die ID eindeutig bestimmt. Bei `_` im Namen,
+  auf einem Dateisystem ohne Unterscheidung von Gross- und Kleinschreibung
+  (dort bei fast jeder ID), bei einem Alias mit Punkt am Ende oder wenn altes
+  und neues Verzeichnis nebeneinander bestehen, oeffnet der Node nichts,
+  meldet beide Pfade und bleibt ohne Speicher. Die Pruefung liest nur. Die
+  manuelle Zuordnung steht in der README.
+- Die Journaldateien einer Queue werden nur entfernt, wenn der Node aus der
+  Flow-Konfiguration geloescht wurde und keine Nachricht mehr gespeichert ist;
+  eine offene Ausgabe-Anzahl haelt sie dann nicht. Enthaelt die geloeschte
+  Queue noch Nachrichten, bleiben sie liegen und eine Warnung nennt das
+  Verzeichnis. Node-RED meldet auch deaktivierte Nodes als "removed" und
+  laesst das Flag fuer Nodes in Subflow-Instanzen weg; der Node prueft deshalb
+  die Konfiguration selbst, bei Subflows die ganze Kette aus Vorlagen-Node und
+  Instanzen. Fremde Dateien im Verzeichnis bleiben erhalten.
 
 ## Editor
 
 - Der Steuerungs-Node deklariert `queue` mit `type: "msg-queue"`. Dadurch
-  haengt der Editor die Referenz beim Kopieren und Importieren um und
-  validiert sie. Das Auswahlfeld heisst absichtlich nicht `node-input-queue`:
-  Mit dieser ID behandelt der Editor die Eigenschaft beim Speichern wie einen
+  haengt der Editor die Referenz beim Kopieren und Importieren um. Gueltig ist
+  nur ein vorhandener `msg-queue`-Node auf einem Flow-Tab oder im selben
+  Subflow (`canAddress`); dieselbe Regel gilt fuer die Auswahlliste, die
+  `validate`-Funktion und das Label.
+- Das Auswahlfeld heisst absichtlich nicht `node-input-queue`: Mit dieser ID
+  behandelt der Editor die Eigenschaft beim Speichern wie einen
   Konfigurations-Node und scheitert. Der Wert wird in `oneditsave` gesetzt.
+- Bekannte Grenzen aus der Sichtpruefung zu 0.1.0, nicht behoben: Nach dem
+  Loeschen einer Queue behalten ihre Steuerungs-Nodes bis zum Neuladen des
+  Editors Label und Gueltigkeit; erst die Laufzeit meldet "queue not found".
+  Die Liste "Steuerung" im Dialog des Queue-Nodes nennt jeden Steuerungs-Node
+  mit passender `queue`, auch einen, der die Queue nicht erreichen kann.
 - Texte gehoeren in die Kataloge unter `nodes/locales`. Englisch und Deutsch
   muessen dieselben Schluessel und Platzhalter haben; ein Test prueft das.
 
@@ -129,14 +209,18 @@ npm run pack:check
 
 - `npm run test:e2e` braucht ein Node-RED: global installiert, als
   `node_modules/node-red` (`npm install --no-save node-red`) oder ueber
-  `NODE_RED_DIR`.
+  `NODE_RED_DIR`. Der Test nennt die SHA-1 des gepackten Archivs als
+  Diagnosezeile; damit laesst sich belegen, welches Archiv geprueft wurde.
 - Die CI (`.github/workflows/ci.yml`) fuehrt die Unit-Tests auf Node.js
   22.0.0, 22, 24 und 26 unter Linux sowie auf Windows und macOS aus, und den
-  End-to-End-Test mit Node-RED 4.0.0, 4.x und der neuesten Version.
+  End-to-End-Test mit Node-RED 4.0.0, 4.x und der neuesten Version. Unter
+  Windows werden die vier Tests zum fsync von Verzeichnissen uebersprungen.
 - Ein echter fsync dauert auf macOS etwa 20 ms. Tests, die eine Queue oft
   oeffnen, verwenden deshalb `fastFs` aus `test/support.js`. Abstuerze werden
   durch Kopieren oder Abschneiden der Dateien simuliert, nicht durch
   ausgelassene fsyncs.
+- `test/fixtures/journal-v1.mqj` wurde mit `ebf679f` erzeugt und belegt den
+  Lesepfad fuer Format 1. Nicht neu erzeugen.
 - Tests muessen pruefen, was sie behaupten. Bei Aenderungen am Speicher den
   Fehler probeweise einbauen und sehen, dass ein Test rot wird.
 

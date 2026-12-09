@@ -228,14 +228,29 @@ test("a release hands over one message per event loop turn", async (t) => {
   const control = runtime.control();
   await store(runtime, queue, 1, 4);
   const done = runtime.receive(control, { payload: 3 });
-  assert.deepEqual(payloads(queue.sent), [1], "the first message leaves with the command");
-  await tick();
-  assert.deepEqual(payloads(queue.sent), [1, 2]);
-  await tick();
-  assert.deepEqual(payloads(queue.sent), [1, 2, 3]);
+  assert.deepEqual(queue.sent, []);
+  for (let turn = 1; turn <= 3; turn += 1) {
+    await tick();
+    assert.deepEqual(payloads(queue.sent), range(1, turn));
+  }
   await ticks(5);
   assert.deepEqual(payloads(queue.sent), [1, 2, 3]);
   assert.equal((await done).error, null);
+  await runtime.stop(queue);
+});
+
+test("a burst of controls replaces the count before the next drain turn", async (t) => {
+  const runtime = createRuntime({ userDir: tempDir(t) });
+  const queue = runtime.queue();
+  const control = runtime.control();
+  await store(runtime, queue, 1, 50);
+  const pending = Array.from({ length: 50 }, () => runtime.receive(control, { payload: 1 }));
+  assert.deepEqual(queue.sent, []);
+  assert.equal(queue.getQueueState().remaining, 1);
+  assert.ok((await Promise.all(pending)).every((result) => result.error === null));
+  await quiet(queue);
+  assert.deepEqual(payloads(queue.sent), [1]);
+  assert.equal(queue.getQueueState().queued, 49);
   await runtime.stop(queue);
 });
 
@@ -248,7 +263,8 @@ test("a large release runs in portions and can be stopped", async (t) => {
   // Commands take effect when they arrive. Their completion is awaited at
   // the end, so that the test does not let event loop turns pass unnoticed.
   const started = runtime.receive(control, { payload: 20 });
-  assert.deepEqual(payloads(queue.sent), [1, 2, 3, 4], "the first portion is sent right away");
+  await tick();
+  assert.deepEqual(payloads(queue.sent), [1, 2, 3, 4]);
   assert.deepEqual(lastStatus(queue), { fill: "green", shape: "dot", text: 'msg-queue.status.releasing {"queued":16,"remaining":16}' });
   await tick();
   assert.deepEqual(payloads(queue.sent), range(1, 8));
@@ -276,8 +292,9 @@ test("a release interrupted by a restart continues when the flows have started",
   const queue = before.queue();
   await store(before, queue, 1, 10);
   const started = before.receive(before.control(), { payload: 8 });
+  await tick();
   assert.deepEqual(payloads(queue.sent), [1, 2, 3]);
-  // Node-RED stops while seven messages are still due.
+  // Node-RED stops while five messages are still due.
   const stopping = before.stop(queue);
   assert.equal((await started).error, null);
   await stopping;
@@ -306,6 +323,7 @@ test("a message that arrives during a running release keeps its place", async (t
   const queue = runtime.queue();
   await store(runtime, queue, 1, 5);
   const started = runtime.receive(runtime.control(), { payload: 100 });
+  await tick();
   assert.deepEqual(payloads(queue.sent), [1, 2]);
   // The queue is not empty yet, so this message must not overtake 3, 4, 5.
   const arrived = runtime.receive(queue, message(6));
@@ -509,25 +527,141 @@ test("a message that cannot be written is reported as an error and not lost sile
   assert.match(queue.errors[0], /^msg-queue\.errors\.storage /);
   assert.deepEqual(lastStatus(queue), { fill: "red", shape: "dot", text: 'msg-queue.status.storage-error {"queued":2,"remaining":0}' });
 
-  // Releasing still works while nothing can be written: the stored messages
-  // are sent, the queue only cannot record it.
-  await command(runtime, control, { payload: 1 });
-  assert.deepEqual(payloads(queue.sent), [1]);
+  const release = await runtime.receive(control, { payload: 1 });
+  assert.match(release.error?.message || "", /no space left on device/);
+  const reset = await runtime.receive(control, { reset: true });
+  assert.match(reset.error?.message || "", /no space left on device/);
+  assert.deepEqual(queue.sent, []);
+  assert.equal(queue.getQueueState().remaining, 0);
+  assert.equal(queue.getQueueState().queued, 2);
   assert.equal(queue.errors.length, 1, "the same problem is not logged for every message");
-  // A command that changes nothing writes nothing and proves nothing.
-  await command(runtime, control, { payload: 0 });
-  assert.equal(lastStatus(queue).fill, "red", "the error stays visible until a write succeeds");
+
+  // No orderly shutdown can retry the failed operations on this copy.
+  const crashed = path.join(tempDir(t), "crashed");
+  fs.cpSync(userDir, crashed, { recursive: true });
+  const after = createRuntime({ userDir: crashed });
+  const restarted = after.queue();
+  assert.equal(restarted.getQueueState().remaining, 0);
+  await command(after, after.control(), { payload: 2 });
+  assert.deepEqual(payloads(restarted.sent), [1, 2]);
+  await after.stop(restarted);
 
   full = false;
   await store(runtime, queue, 4, 4);
-  assert.deepEqual(lastStatus(queue), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":2,"remaining":0}' });
+  await command(runtime, control, { payload: 3 });
+  assert.deepEqual(payloads(queue.sent), [1, 2, 4]);
+  assert.equal(lastStatus(queue).fill, "grey");
   await runtime.stop(queue);
+});
 
-  const after = createRuntime({ userDir });
-  const restarted = after.queue();
-  await command(after, after.control(), { payload: 9 });
-  assert.deepEqual(payloads(restarted.sent), [2, 4]);
-  await after.stop(restarted);
+for (const segmentBytes of [8 * 1024 * 1024, 100]) {
+  test(`a failed removal leaves the oldest record available, segment size ${segmentBytes}`, async (t) => {
+    let failRemoval = true;
+    let failReset = false;
+    let failedAtSegmentStart;
+    let removalInSegmentHeader = false;
+    const disk = {
+      ...fastFs,
+      writevSync(fd, buffers, position) {
+        if (failReset) {
+          throw Object.assign(new Error("no space for reset"), { code: "ENOSPC" });
+        }
+        // Covers both a state append and the state at the start of a new segment.
+        if (buffers.at(-1).toString().includes('"head":2')) {
+          if (failRemoval) {
+            failedAtSegmentStart = position === 0;
+            throw Object.assign(new Error("no space for removal"), { code: "ENOSPC" });
+          }
+          if (position === 0) {
+            removalInSegmentHeader = true;
+          } else if (removalInSegmentHeader) {
+            throw Object.assign(new Error("no space to repeat a committed removal"), { code: "ENOSPC" });
+          }
+        }
+        return fs.writevSync(fd, buffers, position);
+      },
+    };
+    const userDir = tempDir(t);
+    const runtime = createRuntime({ userDir, overrides: { journalOptions: { fs: disk, segmentBytes, syncDelay: 0 } } });
+    const queue = runtime.queue();
+    const observed = [];
+    const logError = queue.error;
+    queue.error = (text) => {
+      observed.push(queue.getQueueState().queued);
+      logError(text);
+    };
+    const control = runtime.control();
+    await store(runtime, queue, 1, 2);
+    const grant = runtime.receive(control, { payload: 2 });
+    // At the small segment size the following removal requires a rotation,
+    // even when writing the grant just started a fresh segment.
+    await store(runtime, queue, 3, 3);
+    assert.equal((await grant).error, null);
+    await quiet(queue);
+    assert.equal(failedAtSegmentStart, segmentBytes === 100);
+    assert.match(queue.errors.at(-1) || "", /no space for removal/);
+    assert.deepEqual(observed, [3], "error handlers see the restored FIFO");
+    assert.deepEqual(queue.sent, []);
+    assert.equal(queue.getQueueState().queued, 3);
+    assert.equal(queue.getQueueState().remaining, 2);
+    failReset = true;
+    const reset = await runtime.receive(control, { reset: true });
+    assert.match(reset.error?.message || "", /no space for reset/);
+    assert.equal(queue.getQueueState().queued, 3);
+    assert.equal(queue.getQueueState().remaining, 2);
+    failReset = false;
+
+    const crashed = path.join(tempDir(t), "crashed");
+    fs.cpSync(userDir, crashed, { recursive: true });
+    const after = createRuntime({ userDir: crashed });
+    const restored = after.queue();
+    assert.equal(restored.getQueueState().remaining, 2);
+    after.flowsStarted();
+    await quiet(restored);
+    assert.deepEqual(payloads(restored.sent), [1, 2]);
+    assert.equal(restored.getQueueState().queued, 1);
+    await after.stop(restored);
+
+    failRemoval = false;
+    await command(runtime, control, { payload: 2 });
+    assert.deepEqual(payloads(queue.sent), [1, 2], "retry starts at the same reader position");
+    assert.equal(queue.getQueueState().queued, 1);
+    assert.equal(removalInSegmentHeader, segmentBytes === 100);
+    await runtime.stop(queue);
+  });
+}
+
+test("a failed direct pass reports the input and preserves its release credit", async (t) => {
+  let full = false;
+  const disk = {
+    ...fastFs,
+    writevSync(fd, buffers, position) {
+      if (full) {
+        throw Object.assign(new Error("no space for the count"), { code: "ENOSPC" });
+      }
+      return fs.writevSync(fd, buffers, position);
+    },
+  };
+  const userDir = tempDir(t);
+  const runtime = createRuntime({ userDir, overrides: { journalOptions: { fs: disk, syncDelay: 0 } } });
+  const queue = runtime.queue();
+  await command(runtime, runtime.control(), { payload: 1 });
+  full = true;
+  const input = message(1);
+  const result = await runtime.receive(queue, input);
+  assert.match(result.error?.message || "", /no space for the count/);
+  assert.deepEqual(result.sent, []);
+  assert.equal(queue.getQueueState().remaining, 1);
+  const crashed = path.join(tempDir(t), "crashed");
+  fs.cpSync(userDir, crashed, { recursive: true });
+  const after = createRuntime({ userDir: crashed });
+  const restored = after.queue();
+  assert.equal(restored.getQueueState().remaining, 1);
+  await after.stop(restored);
+  full = false;
+  assert.equal((await runtime.receive(queue, input)).sent[0], input);
+  assert.equal(queue.getQueueState().remaining, 0);
+  await runtime.stop(queue);
 });
 
 test("a queue whose storage cannot be opened reports errors instead of dropping messages", async (t) => {
@@ -651,21 +785,26 @@ test("a redeploy keeps the queue directory of an empty queue", async (t) => {
 });
 
 test("the status is published at most once per interval and ends with the final value", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const runtime = createRuntime({ userDir: tempDir(t), overrides: { statusInterval: 30 } });
   const queue = runtime.queue();
   assert.equal(queue.statuses.length, 1);
   for (let i = 1; i <= 50; i += 1) {
     await runtime.receive(queue, message(i));
   }
-  assert.ok(queue.statuses.length <= 3, `expected few status updates, got ${queue.statuses.length}`);
-  await new Promise((resolve) => setTimeout(resolve, 120));
+  t.mock.timers.tick(29);
+  assert.equal(queue.statuses.length, 1, "the initial status covers the first interval");
+  t.mock.timers.tick(1);
+  assert.equal(queue.statuses.length, 2);
   assert.deepEqual(lastStatus(queue), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":50,"remaining":0}' });
-  const count = queue.statuses.length;
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  assert.equal(queue.statuses.length, count, "an unchanged status is not repeated");
+  t.mock.timers.tick(60);
+  assert.equal(queue.statuses.length, 2, "an unchanged status is not repeated");
+  await runtime.receive(queue, message(51)); // Starts a new interval.
+  await runtime.receive(queue, message(52)); // This status is pending at close.
+  assert.equal(queue.statuses.length, 3);
   await runtime.stop(queue);
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  assert.equal(queue.statuses.length, count, "a stopped node publishes nothing");
+  t.mock.timers.tick(60);
+  assert.equal(queue.statuses.length, 3, "a stopped node publishes nothing");
 });
 
 test("the status is published again when the flows have started, for status nodes", async (t) => {
@@ -701,8 +840,7 @@ test("only whole numbers of 0 or more are accepted as a count", () => {
   assert.equal(parseCount(3), 3);
   assert.equal(parseCount(Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER);
   assert.equal(parseCount("7"), 7);
-  assert.equal(parseCount(" 8 "), 8);
-  assert.equal(parseCount("007"), 7);
+  assert.equal(parseCount("008"), 8);
   for (const value of [-1, 1.5, NaN, Infinity, -Infinity, 2 ** 53, "", " ", "abc", "1e3", "0x10", "-2", "1.0", "3 4", null, undefined, true, false, {}, [], [3], new Date(), 5n]) {
     assert.equal(parseCount(value), null, `rejected: ${String(value)}`);
   }
@@ -716,7 +854,7 @@ test("an invalid count is an error and leaves the queue as it is", async (t) => 
   await command(runtime, control, { payload: 5 });
   assert.equal(queue.getQueueState().remaining, 3);
 
-  for (const payload of [-1, 2.5, "abc", null, undefined, true, { count: 1 }, "x".repeat(100)]) {
+  for (const payload of [-1, 2.5, "abc", " 8 ", "8\n", "\t8", null, undefined, true, { count: 1 }, "x".repeat(100)]) {
     const result = await runtime.receive(control, { payload });
     assert.match(result.error.message, /^msg-queue-control\.errors\.invalid-payload /);
     assert.ok(result.error.message.length < 150, "long payloads are not echoed in full");
@@ -807,13 +945,18 @@ test("the control node reports a command as handled once the queue has stored it
 test("the queue directory follows the user directory and the msgQueueDir setting", () => {
   const { queueDirectory } = registerMsgQueueNode;
   const userDir = path.resolve("/data/node-red");
-  assert.equal(queueDirectory({ userDir }, "a1b2c3d4e5f60718"), path.join(userDir, "msg-queue", "a1b2c3d4e5f60718"));
-  assert.equal(queueDirectory({ userDir, msgQueueDir: "queues" }, "n1"), path.join(userDir, "queues", "n1"));
-  assert.equal(queueDirectory({ userDir, msgQueueDir: "  " }, "n1"), path.join(userDir, "msg-queue", "n1"));
+  const files = ["a1b2c3d4e5f60718", "5f3c1a9b.e21d4-8a7b6c5d.4e3f2", "CON", "long".repeat(200), ".",
+    "\uD800", "\uFFFD"].map((id) => queueDirectory({ userDir }, id));
+  assert.equal(new Set(files).size, files.length);
+  for (const file of files) {
+    assert.equal(path.dirname(file), path.join(userDir, "msg-queue"));
+    assert.match(path.basename(file), /^~[a-f0-9]{64}$/);
+  }
+  const name = path.basename(queueDirectory({ userDir }, "n1"));
+  assert.equal(queueDirectory({ userDir, msgQueueDir: "queues" }, "n1"), path.join(userDir, "queues", name));
+  assert.equal(queueDirectory({ userDir, msgQueueDir: "  " }, "n1"), path.join(userDir, "msg-queue", name));
   const absolute = path.resolve("/mnt/ssd/queues");
-  assert.equal(queueDirectory({ userDir, msgQueueDir: absolute }, "n1"), path.join(absolute, "n1"));
-  // Nodes inside a subflow instance and ids in the old format.
-  assert.equal(path.basename(queueDirectory({ userDir }, "5f3c1a9b.e21d4-8a7b6c5d.4e3f2")), "5f3c1a9b.e21d4-8a7b6c5d.4e3f2");
+  assert.equal(queueDirectory({ userDir, msgQueueDir: absolute }, "n1"), path.join(absolute, name));
   // An id never escapes the base directory.
   for (const id of ["../../etc", "..", ".", "a/b", "a\\b", "", "x:y*z"]) {
     const dir = queueDirectory({ userDir }, id);
