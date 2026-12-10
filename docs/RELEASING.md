@@ -82,6 +82,22 @@ git diff --check
   dann selbst mit `npm login` neu an.
 - Nach dem Push den CI-Lauf abwarten. Er prueft zusaetzlich Windows und macOS,
   die sich lokal nicht alle testen lassen.
+- Bekommt ein Job keinen Runner, bricht GitHub ihn ab, ohne dass ein Test
+  gelaufen ist, und der Lauf gilt als fehlgeschlagen. Bei 0.1.1 traf das den
+  macOS-Job nach 15 Minuten in der Warteschlange ("The job was not acquired
+  by Runner of type hosted even after multiple attempts"). Dann nur die
+  abgebrochenen Jobs neu starten und das Ergebnis abwarten:
+
+  ```bash
+  gh run rerun <run-id> --failed
+  ```
+
+- Der Windows-Job meldet im Pack-Check eine andere Pruefsumme und eine
+  groessere entpackte Groesse als die uebrigen Jobs. Sein Checkout hat
+  Windows-Zeilenenden (CRLF); das Repository legt die Zeilenenden nicht ueber
+  eine `.gitattributes` fest. Die Pruefsumme des lokalen Archivs deshalb mit
+  den Linux- und macOS-Jobs vergleichen. Sie steht dort im Pack-Check
+  (`npm notice shasum`) und in den End-to-End-Tests (`npm tarball`).
 - Aus dem sauberen, geprueften Release-Checkout veroeffentlichen. Der Checkout
   muss ein gewoehnlicher Klon sein (`.git` ist ein Verzeichnis), sonst traegt
   npm keinen `gitHead` ein:
@@ -115,6 +131,13 @@ git diff --check
 - Die Version auf npm frisch abfragen: `gitHead`, `dist.shasum`,
   `dist.integrity`. `latest` muss auf die beauftragte Version zeigen. Das
   veroeffentlichte Tarball mit dem getesteten Artefakt vergleichen.
+- npm meldet nach dem Upload "Your package is being processed and may take a
+  few minutes to become available". Die Registry fuehrt die Version dann
+  frueher, als sie das Tarball ausliefert: Bei 0.1.1 erschien die Version nach
+  gut einer Minute, die Tarball-URL (`dist.tarball`) antwortete aber noch rund
+  fuenf Minuten lang mit 404, und `npm install` scheiterte so lange mit
+  `E404`. Mit dem Vergleich des Tarballs und mit Pruefungen, die aus der
+  Registry installieren, warten, bis die Tarball-URL antwortet.
 - **Erste Veroeffentlichung:** Das Paket unter
   <https://flows.nodered.org/add/node> mit dem npm-Namen
   `@compeso/node-red-contrib-msg-queue` eintragen. Das erfordert eine Anmeldung
