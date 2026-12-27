@@ -31,6 +31,9 @@ A queue inside a subflow has the ID that Node-RED gives it at runtime: the ID
 of the subflow instance, a hyphen and the ID of the queue node in the subflow.
 For nested subflows the IDs of the outer instances come first.
 
+For the way back, from a directory to its queue, read `queue.json` in the
+directory. The log also names the directory of each queue when Node-RED starts.
+
 ## Access rights
 
 A queue creates its directories with mode 700 and its files with mode 600: only
@@ -46,6 +49,17 @@ backup, files that the queue creates later are private again. Run such a backup
 as the Node-RED account or as an administrator.
 
 ## Files
+
+| File                       | Content                                                                             |
+| -------------------------- | ----------------------------------------------------------------------------------- |
+| `000000000001.mqj` …       | the messages and the state of the queue                                             |
+| `queue.json`               | node ID and name of the queue and the ID of its flow, to identify the directory     |
+| `reserve-1`, `reserve-2`   | 32 KiB each, used when the disk is full                                             |
+| `lock`                     | exists while the queue is open, see [One process per queue](#one-process-per-queue) |
+| `undecodable-<number>.bin` | raw data of a message that could not be restored                                    |
+
+Only the `.mqj` files are needed to restore a queue. The queue creates the
+others itself.
 
 - The data is written to numbered files (segments). The queue starts a new
   segment at around 8 MiB. A single larger message is stored whole in one
@@ -79,10 +93,19 @@ as the Node-RED account or as an administrator.
 - **A message cannot be written**, for example because the disk is full: the
   node reports an error, and a `catch` node receives it together with the
   message.
+- **The disk is full**: a release and a reset have to be recorded, too. When
+  there is no space left for that, the queue logs a warning and writes the
+  records into the files of its reserve, which occupy their space already. The
+  two files take turns, so that any number of messages can be released, even if
+  another program takes all space that becomes free. New messages are rejected
+  until the reserve is complete again and there is space for the message, too.
+  Some file systems need new space even to overwrite or rename a file: Btrfs,
+  ZFS, and APFS on macOS once nothing at all is free. There the next point can
+  apply.
 - **A release or a reset cannot be recorded**: it does not take place, and the
-  messages stay stored. Both need a little free space. Once the storage works
-  again, a new release count starts the release. A successfully stored message
-  also resumes it if a release count is still pending.
+  messages stay stored. Once the storage works again, a new release count starts
+  the release. A successfully stored message also resumes it if a release count
+  is still pending.
 - **Power failure during a write**: every record has a checksum. A record that
   was only partly written is discarded on the next start, with a warning.
 - **Damaged file**: the node logs an error, skips the unreadable messages and
@@ -91,11 +114,32 @@ as the Node-RED account or as an administrator.
   raw data is saved as `undecodable-<number>.bin` in the queue directory. The
   file is not deleted automatically.
 
+## One process per queue
+
+Two processes that write to the same queue would destroy its data. A queue
+therefore locks its directory while it is open. This matters when Node-RED is
+started a second time with the same user directory but another port, or with a
+copy of the flows and the same `msgQueueDir`.
+
+A queue that is in use stays closed in the second process. The node shows
+`storage unavailable`, rejects messages with an error that names the other
+process, and tries again every five seconds.
+
+A crash or a power failure does not leave a queue locked. On macOS and Windows
+the operating system holds the lock and ends it with the process. On Linux the
+file `lock` names the process and the time of its start, and only counts while
+exactly this process is running. You never have to delete it.
+
+The lock does not work between different machines, nor between containers on
+Linux, nor on file systems without locks. There a queue opens without
+protection.
+
 ## Backup and move
 
-Stop Node-RED and copy the queue directory. To move all queues, copy the
-directory `msg-queue` to its new place and set `msgQueueDir`. The queues find
-their messages again as long as the node IDs stay the same.
+Stop Node-RED and copy the queue directory, with or without the files that are
+not needed to restore a queue. To move all queues, copy the directory
+`msg-queue` to its new place and set `msgQueueDir`. The queues find their
+messages again as long as the node IDs stay the same.
 
 ## Queues from builds before 0.1.0
 

@@ -66,6 +66,55 @@ async function quiet(node, idleTurns = 5) {
   }
 }
 
+/**
+ * Takes the files of a running queue as they are at this moment, as after a
+ * crash. The lock is left out: Windows does not let anybody read it while
+ * the queue is open.
+ */
+function copyRunning(from, to) {
+  fs.cpSync(from, to, { recursive: true, filter: (file) => path.basename(file) !== "lock" });
+}
+
+const BLOCK = 4096;
+
+/**
+ * A disk of limited size for the files below `root`, which are counted in
+ * blocks of 4 KiB. Like a real one it writes what still fits and reports
+ * ENOSPC only when nothing does.
+ */
+function smallDisk(root, capacity = Infinity) {
+  const blocks = (size) => Math.ceil(size / BLOCK) * BLOCK;
+  const usage = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).reduce((sum, entry) => {
+      const file = path.join(dir, entry.name);
+      return sum + (entry.isDirectory() ? usage(file) : blocks(fs.statSync(file).size));
+    }, 0);
+  const disk = {
+    capacity,
+    /** Another program, such as a growing log file, takes everything that becomes free. */
+    greedy: false,
+    free: () => (disk.greedy ? 0 : disk.capacity - usage(root)),
+    /** Another program takes all space that is left, or gives some back. */
+    leave(bytes) {
+      disk.capacity = usage(root) + bytes;
+    },
+    fs: {
+      ...fastFs,
+      writevSync(fd, buffers, position) {
+        const allocated = blocks(fs.fstatSync(fd).size);
+        const data = Buffer.concat(buffers);
+        // Counting the files is slow and only matters for a new block.
+        const room = position + data.length <= allocated ? data.length : allocated + Math.max(0, disk.free()) - position;
+        if (room <= 0) {
+          throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+        }
+        return fs.writeSync(fd, data, 0, Math.min(room, data.length), position);
+      },
+    },
+  };
+  return disk;
+}
+
 function segmentFiles(dir) {
   return fs
     .readdirSync(dir)
@@ -213,4 +262,4 @@ function payloads(messages) {
   return messages.map((msg) => msg.payload);
 }
 
-module.exports = { tempDir, tick, ticks, quiet, fastFs, segmentFiles, createRuntime, lastStatus, payloads };
+module.exports = { tempDir, tick, ticks, quiet, fastFs, smallDisk, copyRunning, segmentFiles, createRuntime, lastStatus, payloads };

@@ -101,14 +101,23 @@
   <h4>Status und Abschluss</h4>
   <p>
     Der Status zeigt, wie viele Nachrichten gespeichert sind und wie viele noch
-    ausgegeben werden. Ein Node <code>complete</code> löst für eine
+    ausgegeben werden. Ein Node <code>status</code> erhält beide Zahlen als
+    <code>msg.status.queued</code> und <code>msg.status.remaining</code>. Ein
+    Node <code>complete</code> löst für eine
     gespeicherte Nachricht aus, sobald sie sicher auf dem Datenträger liegt.
     Lässt sich eine Nachricht nicht speichern, etwa weil der Datenträger voll
     ist, meldet der Node einen Fehler, den ein Node <code>catch</code> zusammen
-    mit der Nachricht erhält. Auch das Ausgeben von Nachrichten und das Leeren
-    der Queue brauchen etwas freien Speicherplatz. Lässt sich eine Ausgabe
+    mit der Nachricht erhält. Gespeicherte Nachrichten lassen sich auch auf
+    einem vollen Datenträger noch ausgeben oder verwerfen; neue werden
+    abgelehnt, bis wieder Platz frei ist. Lässt sich eine Ausgabe trotzdem
     nicht vermerken, pausiert sie; sobald der Speicher wieder funktioniert,
     setzt eine neue Anzahl sie fort.
+  </p>
+  <p>
+    Verwendet ein zweites Node-RED auf demselben Rechner denselben Speicher,
+    bleibt die Queue dort geschlossen und zeigt <i>Speicher nicht
+    verfügbar</i>. Sie startet von selbst, sobald das erste Node-RED beendet
+    ist.
   </p>
 
   <h4>Löschen des Nodes</h4>

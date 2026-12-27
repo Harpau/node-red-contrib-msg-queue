@@ -41,6 +41,8 @@ module.exports = function registerMsgQueueControlNode(RED) {
     const node = this;
     node.name = config.name;
     node.queue = config.queue;
+    // Flows of earlier versions do not have the setting: the message decides.
+    const fixed = config.countType === "num";
 
     function findQueue() {
       const target = node.queue ? RED.nodes.getNode(node.queue) : null;
@@ -87,16 +89,24 @@ module.exports = function registerMsgQueueControlNode(RED) {
         return;
       }
       try {
-        if (Object.prototype.hasOwnProperty.call(msg, "reset")) {
-          missingShown = false;
+        missingShown = false;
+        // With a fixed number any message is the command. Its content does
+        // not count, least of all msg.reset: it is typically a processed
+        // message that comes back and knows nothing of the queue.
+        if (!fixed && Object.prototype.hasOwnProperty.call(msg, "reset")) {
           target.resetQueue(done);
           showStatus({ fill: "grey", shape: "dot", text: RED._("msg-queue-control.status.reset") });
           return;
         }
-        missingShown = false;
-        const count = parseCount(msg.payload);
+        const count = parseCount(fixed ? config.count : msg.payload);
         if (count === null) {
-          done(new Error(RED._("msg-queue-control.errors.invalid-payload", { payload: describe(msg.payload) })));
+          done(
+            new Error(
+              fixed
+                ? RED._("msg-queue-control.errors.invalid-count", { count: describe(config.count) })
+                : RED._("msg-queue-control.errors.invalid-payload", { payload: describe(msg.payload) })
+            )
+          );
           return;
         }
         target.setReleaseCount(count, done);

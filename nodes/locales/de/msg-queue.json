@@ -14,17 +14,20 @@
       "unavailable": "Speicher nicht verfügbar"
     },
     "log": {
-      "restored": "vom Datenträger wiederhergestellt: __queued__ gespeicherte Nachricht(en), noch __remaining__ auszugeben"
+      "opened": "Nachrichten werden in __directory__ gespeichert",
+      "restored": "vom Datenträger wiederhergestellt: __queued__ gespeicherte Nachricht(en), noch __remaining__ auszugeben. Nachrichten werden in __directory__ gespeichert"
     },
     "warn": {
       "dropped": "Diese Nachrichteneigenschaften lassen sich nicht speichern und wurden vor dem Einreihen entfernt: __properties__",
       "recovered-torn": "Node-RED wurde nicht sauber beendet: __bytes__ Byte eines unvollständigen Schreibvorgangs wurden aus dem Queue-Journal verworfen",
       "undeletable": "Die verbrauchte Queue-Datei __file__ konnte nicht gelöscht werden (__error__). Es wird erneut versucht.",
+      "reserve": "Der Datenträger mit dem Queue-Speicher __directory__ ist voll. Gespeicherte Nachrichten lassen sich weiterhin ausgeben und verwerfen, neue werden abgelehnt, bis wieder Platz frei ist.",
       "orphaned": "Diese Queue wurde gelöscht, während sie noch __queued__ Nachricht(en) enthielt. Sie bleiben in __directory__ erhalten. Zum Verwerfen dieses Verzeichnis löschen."
     },
     "errors": {
       "ambiguous-directory": "Das bisherige Queue-Verzeichnis __legacy__ lässt sich keiner Node-ID eindeutig zuordnen. Node-RED anhalten, das Verzeichnis sichern und den Eigentümer ermitteln. Erst dann das ganze Verzeichnis zum neuen Pfad der zugehörigen Queue verschieben. Für diesen Node lautet er __directory__. Vorhandene Daten am Ziel aufbewahren und getrennt prüfen.",
       "stopping": "Der Node „msg queue“ wird gerade beendet und nimmt keine Nachrichten und Befehle mehr an",
+      "in-use": "Den Queue-Speicher in __directory__ verwendet bereits ein anderer Prozess (Prozess-ID __pid__), vermutlich ein zweites Node-RED. Zwei davon dürfen sich keine Queue teilen. Dieser Node startet von selbst, sobald der andere Prozess beendet ist.",
       "unavailable": "Der Queue-Speicher in __directory__ kann nicht verwendet werden: __error__",
       "storage": "Schreiben in den Queue-Speicher in __directory__ ist fehlgeschlagen: __error__",
       "not-storable": "Die Nachricht lässt sich nicht speichern: __error__",

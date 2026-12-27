@@ -9,7 +9,7 @@ const { Journal } = require("../lib/journal");
 const codec = require("../lib/codec");
 const registerMsgQueueNode = require("../nodes/msg-queue");
 const { parseCount } = require("../nodes/msg-queue-control");
-const { tempDir, tick, ticks, quiet, fastFs, segmentFiles, createRuntime, lastStatus, payloads } = require("./support");
+const { tempDir, tick, ticks, quiet, fastFs, copyRunning, segmentFiles, createRuntime, lastStatus, payloads } = require("./support");
 
 function message(index) {
   return { _msgid: `id-${index}`, topic: "t", payload: index };
@@ -51,11 +51,11 @@ test("both node types are registered", (t) => {
 test("a new queue stores every message and sends nothing", async (t) => {
   const runtime = createRuntime({ userDir: tempDir(t) });
   const queue = runtime.queue();
-  assert.deepEqual(lastStatus(queue), { fill: "grey", shape: "ring", text: 'msg-queue.status.holding {"queued":0,"remaining":0}' });
+  assert.deepEqual(lastStatus(queue), { fill: "grey", shape: "ring", text: 'msg-queue.status.holding {"queued":0,"remaining":0}', queued: 0, remaining: 0 });
   await store(runtime, queue, 1, 3);
   assert.deepEqual(queue.sent, []);
   assert.deepEqual(queue.getQueueState().queued, 3);
-  assert.deepEqual(lastStatus(queue), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":3,"remaining":0}' });
+  assert.deepEqual(lastStatus(queue), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":3,"remaining":0}', queued: 3, remaining: 0 });
   assert.deepEqual(queue.warnings, []);
   assert.deepEqual(queue.errors, []);
   await runtime.stop(queue);
@@ -71,7 +71,7 @@ test("a number releases that many of the oldest messages, in order", async (t) =
   assert.deepEqual(queue.sent, [message(1), message(2), message(3)]);
   assert.deepEqual(queue.getQueueState().queued, 2);
   assert.deepEqual(queue.getQueueState().remaining, 0);
-  assert.deepEqual(lastStatus(queue), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":2,"remaining":0}' });
+  assert.deepEqual(lastStatus(queue), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":2,"remaining":0}', queued: 2, remaining: 0 });
 
   // The count is used up: further messages are stored again.
   await store(runtime, queue, 6, 6);
@@ -87,7 +87,7 @@ test("with fewer stored messages, arriving messages are passed on until the coun
 
   await command(runtime, control, { payload: 5 });
   assert.deepEqual(payloads(queue.sent), [1, 2]);
-  assert.deepEqual(lastStatus(queue), { fill: "green", shape: "ring", text: 'msg-queue.status.passing {"queued":0,"remaining":3}' });
+  assert.deepEqual(lastStatus(queue), { fill: "green", shape: "ring", text: 'msg-queue.status.passing {"queued":0,"remaining":3}', queued: 0, remaining: 3 });
 
   for (let i = 3; i <= 5; i += 1) {
     const original = message(i);
@@ -122,7 +122,7 @@ test("a new number replaces the rest of the previous one and 0 stops", async (t)
   assert.equal(queue.getQueueState().remaining, 0);
   await store(runtime, queue, 3, 4);
   assert.deepEqual(payloads(queue.sent), [1, 2]);
-  assert.deepEqual(lastStatus(queue), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":2,"remaining":0}' });
+  assert.deepEqual(lastStatus(queue), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":2,"remaining":0}', queued: 2, remaining: 0 });
   await runtime.stop(queue);
 });
 
@@ -171,8 +171,8 @@ test("stored messages survive a restart", async (t) => {
   const restarted = after.queue();
   assert.equal(restarted.getQueueState().queued, 3);
   assert.deepEqual(restarted.sent, []);
-  assert.deepEqual(lastStatus(restarted), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":3,"remaining":0}' });
-  assert.deepEqual(restarted.logs, ['msg-queue.log.restored {"queued":3,"remaining":0}']);
+  assert.deepEqual(lastStatus(restarted), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":3,"remaining":0}', queued: 3, remaining: 0 });
+  assert.deepEqual(restarted.logs, [`msg-queue.log.restored ${JSON.stringify({ queued: 3, remaining: 0, directory: restarted.directory })}`]);
 
   await store(after, restarted, 5, 5);
   await command(after, after.control(), { payload: 10 });
@@ -193,7 +193,7 @@ test("the remaining release count survives a restart", async (t) => {
   const restarted = after.queue();
   after.flowsStarted();
   assert.equal(restarted.getQueueState().remaining, 3);
-  assert.deepEqual(lastStatus(restarted), { fill: "green", shape: "ring", text: 'msg-queue.status.passing {"queued":0,"remaining":3}' });
+  assert.deepEqual(lastStatus(restarted), { fill: "green", shape: "ring", text: 'msg-queue.status.passing {"queued":0,"remaining":3}', queued: 0, remaining: 3 });
   for (let i = 2; i <= 4; i += 1) {
     assert.equal((await after.receive(restarted, message(i))).sent.length, 1);
   }
@@ -211,7 +211,7 @@ test("a killed Node-RED process loses no stored message and repeats none", async
   await command(before, before.control(), { payload: 2 });
   assert.deepEqual(payloads(queue.sent), [1, 2]);
   // No shutdown: the files are taken as they are at this moment.
-  fs.cpSync(userDir, crashed, { recursive: true });
+  copyRunning(userDir, crashed);
   await before.stop(queue);
 
   const after = createRuntime({ userDir: crashed });
@@ -265,7 +265,7 @@ test("a large release runs in portions and can be stopped", async (t) => {
   const started = runtime.receive(control, { payload: 20 });
   await tick();
   assert.deepEqual(payloads(queue.sent), [1, 2, 3, 4]);
-  assert.deepEqual(lastStatus(queue), { fill: "green", shape: "dot", text: 'msg-queue.status.releasing {"queued":16,"remaining":16}' });
+  assert.deepEqual(lastStatus(queue), { fill: "green", shape: "dot", text: 'msg-queue.status.releasing {"queued":16,"remaining":16}', queued: 16, remaining: 16 });
   await tick();
   assert.deepEqual(payloads(queue.sent), range(1, 8));
 
@@ -347,7 +347,7 @@ test("msg.reset empties the queue and stops the release", async (t) => {
   await command(runtime, control, { reset: true, payload: 3 });
   assert.deepEqual(queue.sent, []);
   assert.deepEqual(queue.getQueueState().queued, 0);
-  assert.deepEqual(lastStatus(queue), { fill: "grey", shape: "ring", text: 'msg-queue.status.holding {"queued":0,"remaining":0}' });
+  assert.deepEqual(lastStatus(queue), { fill: "grey", shape: "ring", text: 'msg-queue.status.holding {"queued":0,"remaining":0}', queued: 0, remaining: 0 });
   assert.equal(lastStatus(control).text, "msg-queue-control.status.reset");
 
   await command(runtime, control, { payload: 5 });
@@ -525,7 +525,7 @@ test("a message that cannot be written is reported as an error and not lost sile
   assert.equal(queue.getQueueState().queued, 2);
   assert.equal(queue.errors.length, 1);
   assert.match(queue.errors[0], /^msg-queue\.errors\.storage /);
-  assert.deepEqual(lastStatus(queue), { fill: "red", shape: "dot", text: 'msg-queue.status.storage-error {"queued":2,"remaining":0}' });
+  assert.deepEqual(lastStatus(queue), { fill: "red", shape: "dot", text: 'msg-queue.status.storage-error {"queued":2,"remaining":0}', queued: 2, remaining: 0 });
 
   const release = await runtime.receive(control, { payload: 1 });
   assert.match(release.error?.message || "", /no space left on device/);
@@ -538,7 +538,7 @@ test("a message that cannot be written is reported as an error and not lost sile
 
   // No orderly shutdown can retry the failed operations on this copy.
   const crashed = path.join(tempDir(t), "crashed");
-  fs.cpSync(userDir, crashed, { recursive: true });
+  copyRunning(userDir, crashed);
   const after = createRuntime({ userDir: crashed });
   const restarted = after.queue();
   assert.equal(restarted.getQueueState().remaining, 0);
@@ -564,18 +564,18 @@ for (const segmentBytes of [8 * 1024 * 1024, 100]) {
       ...fastFs,
       writevSync(fd, buffers, position) {
         if (failReset) {
-          throw Object.assign(new Error("no space for reset"), { code: "ENOSPC" });
+          throw Object.assign(new Error("no write for reset"), { code: "EIO" });
         }
         // Covers both a state append and the state at the start of a new segment.
         if (buffers.at(-1).toString().includes('"head":2')) {
           if (failRemoval) {
             failedAtSegmentStart = position === 0;
-            throw Object.assign(new Error("no space for removal"), { code: "ENOSPC" });
+            throw Object.assign(new Error("no write for removal"), { code: "EIO" });
           }
           if (position === 0) {
             removalInSegmentHeader = true;
           } else if (removalInSegmentHeader) {
-            throw Object.assign(new Error("no space to repeat a committed removal"), { code: "ENOSPC" });
+            throw Object.assign(new Error("no write to repeat a committed removal"), { code: "EIO" });
           }
         }
         return fs.writevSync(fd, buffers, position);
@@ -599,20 +599,20 @@ for (const segmentBytes of [8 * 1024 * 1024, 100]) {
     assert.equal((await grant).error, null);
     await quiet(queue);
     assert.equal(failedAtSegmentStart, segmentBytes === 100);
-    assert.match(queue.errors.at(-1) || "", /no space for removal/);
+    assert.match(queue.errors.at(-1) || "", /no write for removal/);
     assert.deepEqual(observed, [3], "error handlers see the restored FIFO");
     assert.deepEqual(queue.sent, []);
     assert.equal(queue.getQueueState().queued, 3);
     assert.equal(queue.getQueueState().remaining, 2);
     failReset = true;
     const reset = await runtime.receive(control, { reset: true });
-    assert.match(reset.error?.message || "", /no space for reset/);
+    assert.match(reset.error?.message || "", /no write for reset/);
     assert.equal(queue.getQueueState().queued, 3);
     assert.equal(queue.getQueueState().remaining, 2);
     failReset = false;
 
     const crashed = path.join(tempDir(t), "crashed");
-    fs.cpSync(userDir, crashed, { recursive: true });
+    copyRunning(userDir, crashed);
     const after = createRuntime({ userDir: crashed });
     const restored = after.queue();
     assert.equal(restored.getQueueState().remaining, 2);
@@ -653,7 +653,7 @@ test("a failed direct pass reports the input and preserves its release credit", 
   assert.deepEqual(result.sent, []);
   assert.equal(queue.getQueueState().remaining, 1);
   const crashed = path.join(tempDir(t), "crashed");
-  fs.cpSync(userDir, crashed, { recursive: true });
+  copyRunning(userDir, crashed);
   const after = createRuntime({ userDir: crashed });
   const restored = after.queue();
   assert.equal(restored.getQueueState().remaining, 1);
@@ -708,7 +708,7 @@ test("an unclean shutdown is reported, damaged storage is reported as an error",
   const queue = before.queue();
   await store(before, queue, 1, 3);
   await before.stop(queue);
-  const file = path.join(queue.directory, fs.readdirSync(queue.directory)[0]);
+  const file = segmentFiles(queue.directory)[0];
 
   fs.appendFileSync(file, Buffer.from([0xab, 0x4d, 0x51, 0x0a, 1, 1, 0, 0, 9]));
   const torn = createRuntime({ userDir });
@@ -796,7 +796,7 @@ test("the status is published at most once per interval and ends with the final 
   assert.equal(queue.statuses.length, 1, "the initial status covers the first interval");
   t.mock.timers.tick(1);
   assert.equal(queue.statuses.length, 2);
-  assert.deepEqual(lastStatus(queue), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":50,"remaining":0}' });
+  assert.deepEqual(lastStatus(queue), { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":50,"remaining":0}', queued: 50, remaining: 0 });
   t.mock.timers.tick(60);
   assert.equal(queue.statuses.length, 2, "an unchanged status is not repeated");
   await runtime.receive(queue, message(51)); // Starts a new interval.
@@ -816,7 +816,7 @@ test("the status is published again when the flows have started, for status node
 
   const after = createRuntime({ userDir });
   const restarted = after.queue();
-  const expected = { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":2,"remaining":0}' };
+  const expected = { fill: "blue", shape: "dot", text: 'msg-queue.status.holding {"queued":2,"remaining":0}', queued: 2, remaining: 0 };
   assert.deepEqual(restarted.statuses, [expected]);
   after.flowsStarted();
   assert.deepEqual(restarted.statuses, [expected, expected]);
@@ -825,6 +825,95 @@ test("the status is published again when the flows have started, for status node
   assert.equal(restarted.statuses.length, 2);
   assert.equal(after.events.listenerCount("flows:started"), 0);
   await after.stop(restarted);
+});
+
+test("the status carries its numbers for status nodes", async (t) => {
+  const userDir = tempDir(t);
+  let full = false;
+  const disk = {
+    ...fastFs,
+    writevSync(...args) {
+      if (full) {
+        throw Object.assign(new Error("simulated write error"), { code: "EIO" });
+      }
+      return fs.writevSync(...args);
+    },
+  };
+  const runtime = createRuntime({ userDir, overrides: { journalOptions: { fs: disk, syncDelay: 0 } } });
+  const queue = runtime.queue();
+  const control = runtime.control();
+  // Texts that do not show the numbers must not hide a change.
+  runtime.RED._ = (key) => key;
+  const numbers = () => [lastStatus(queue).queued, lastStatus(queue).remaining];
+  assert.deepEqual(numbers(), [0, 0]);
+  await store(runtime, queue, 1, 3);
+  assert.deepEqual(numbers(), [3, 0]);
+  await command(runtime, control, { payload: 5 });
+  assert.deepEqual(numbers(), [0, 2]);
+  await command(runtime, control, { payload: 0 });
+  await store(runtime, queue, 4, 5);
+
+  // The text of a storage error names only one of the numbers.
+  full = true;
+  assert.ok((await runtime.receive(queue, message(6))).error);
+  assert.match(lastStatus(queue).text, /storage-error/);
+  assert.deepEqual(numbers(), [2, 0]);
+  full = false;
+  await runtime.stop(queue);
+  await runtime.stop(control);
+
+  const blocked = path.join(tempDir(t), "not-a-directory");
+  fs.writeFileSync(blocked, "x");
+  const unavailable = createRuntime({ userDir: blocked }).queue();
+  assert.equal("queued" in lastStatus(unavailable), false, "nobody knows what is stored");
+  assert.equal("remaining" in lastStatus(unavailable), false);
+});
+
+test("a queue says where it stores its messages, and the directory says whose it is", async (t) => {
+  const userDir = tempDir(t);
+  const runtime = createRuntime({ userDir });
+  const queue = runtime.queue("queue-1", { name: "Orders", z: "tab-1" });
+  const file = path.join(queue.directory, "queue.json");
+  const owner = () => JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual(queue.logs, [`msg-queue.log.opened ${JSON.stringify({ directory: queue.directory })}`]);
+  assert.deepEqual(owner(), { id: "queue-1", name: "Orders", flow: "tab-1" });
+  if (process.platform !== "win32") {
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  }
+  await store(runtime, queue, 1, 2);
+  await runtime.stop(queue);
+
+  // Written only when something changed.
+  const old = new Date(2020, 1, 1);
+  fs.utimesSync(file, old, old);
+  const same = runtime.queue("queue-1", { name: "Orders", z: "tab-1" });
+  assert.equal(fs.statSync(file).mtimeMs, old.getTime());
+  assert.deepEqual(same.logs, [`msg-queue.log.restored ${JSON.stringify({ queued: 2, remaining: 0, directory: same.directory })}`]);
+  await runtime.stop(same);
+  const renamed = runtime.queue("queue-1", { name: "Jobs", z: "tab-2" });
+  assert.deepEqual(owner(), { id: "queue-1", name: "Jobs", flow: "tab-2" });
+
+  // A deleted queue with messages can still be identified.
+  await runtime.stop(renamed, { removed: true, deleted: true });
+  assert.deepEqual(owner(), { id: "queue-1", name: "Jobs", flow: "tab-2" });
+});
+
+test("a queue works without the file that names its owner", async (t) => {
+  const userDir = tempDir(t);
+  const disk = {
+    ...fastFs,
+    writeFileSync(file, ...args) {
+      if (path.basename(file) === "queue.json") {
+        throw Object.assign(new Error("simulated"), { code: "EIO" });
+      }
+      fs.writeFileSync(file, ...args);
+    },
+  };
+  const runtime = createRuntime({ userDir, overrides: { journalOptions: { fs: disk, syncDelay: 0 } } });
+  const queue = runtime.queue();
+  await store(runtime, queue, 1, 1);
+  assert.deepEqual(queue.errors, []);
+  await runtime.stop(queue);
 });
 
 test("stopping a queue before the flows have started leaves no listener behind", async (t) => {
@@ -971,6 +1060,57 @@ test("a count given as text is accepted", async (t) => {
   await store(runtime, queue, 1, 3);
   await command(runtime, runtime.control(), { payload: "2" });
   assert.deepEqual(payloads(queue.sent), [1, 2]);
+  await runtime.stop(queue);
+});
+
+test("a fixed number in the control node replaces the content of the message", async (t) => {
+  const runtime = createRuntime({ userDir: tempDir(t) });
+  const queue = runtime.queue();
+  const fixed = runtime.control("queue-1", "control-fixed", { countType: "num", count: "2" });
+  await store(runtime, queue, 1, 7);
+
+  // Any message is the command, also a processed one that comes back.
+  await command(runtime, fixed, { payload: "not a number" });
+  assert.deepEqual(payloads(queue.sent), [1, 2]);
+  assert.equal(lastStatus(fixed).text, 'msg-queue-control.status.count {"count":2}');
+  await command(runtime, fixed, { payload: 5, reset: true });
+  assert.deepEqual(payloads(queue.sent), [1, 2, 3, 4]);
+  assert.equal(queue.getQueueState().queued, 3, "msg.reset of a processed message does not empty the queue");
+
+  // It replaces the rest of an earlier number, like any other command.
+  const stop = runtime.control("queue-1", "control-stop", { countType: "num", count: 0 });
+  queue.setReleaseCount(2);
+  await command(runtime, stop, {});
+  assert.equal(queue.getQueueState().queued, 3);
+  assert.equal(queue.getQueueState().remaining, 0);
+  await runtime.stop(queue);
+});
+
+test("without the setting, as in flows of earlier versions, the message decides", async (t) => {
+  const runtime = createRuntime({ userDir: tempDir(t) });
+  const queue = runtime.queue();
+  await store(runtime, queue, 1, 4);
+  for (const [id, config] of [["old", {}], ["new", { countType: "payload", count: "3" }]]) {
+    const control = runtime.control("queue-1", id, config);
+    await command(runtime, control, { payload: 1 });
+  }
+  assert.deepEqual(payloads(queue.sent), [1, 2]);
+  await command(runtime, runtime.RED.nodes.getNode("new"), { reset: true });
+  assert.equal(queue.getQueueState().queued, 0);
+  await runtime.stop(queue);
+});
+
+test("an unusable fixed number is an error and leaves the queue as it is", async (t) => {
+  const runtime = createRuntime({ userDir: tempDir(t) });
+  const queue = runtime.queue();
+  await store(runtime, queue, 1, 2);
+  for (const count of ["", undefined, "-1", "1.5", "${MISSING}"]) {
+    const control = runtime.control("queue-1", "control-1", { countType: "num", count });
+    const result = await runtime.receive(control, { payload: 1 });
+    assert.match(result.error.message, /^msg-queue-control\.errors\.invalid-count /);
+  }
+  assert.equal(queue.getQueueState().queued, 2);
+  assert.equal(queue.getQueueState().remaining, 0);
   await runtime.stop(queue);
 });
 

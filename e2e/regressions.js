@@ -132,6 +132,36 @@ async function exerciseImportedFlows({ red, scenario, waitFor, buildFlows, fn, r
     assert.doesNotMatch(red.allOutput, /MaxListenersExceededWarning/);
   });
 
+  await scenario("a fixed number ignores the content of the message, and a status node receives the numbers", async () => {
+    const flows = buildFlows();
+    flows.push(
+      button("fixed-store", "fixed-queue", "job"),
+      { id: "fixed-queue", type: "msg-queue", z: tab, wires: [["fixed-output"]] },
+      observer("fixed-output", '{t:"fixed", payload:msg.payload}'),
+      { id: "fixed-control", type: "msg-queue control", z: tab, queue: "fixed-queue", countType: "num", count: "2", wires: [] },
+      { id: "fixed-release", z: tab, type: "inject", props: [{ p: "payload" }, { p: "reset", v: "true", vt: "bool" }], payload: "done", payloadType: "str", wires: [["fixed-control"]] },
+      { id: "fixed-status", type: "status", z: tab, scope: ["fixed-queue"], wires: [["observe-fixed-status"]] },
+      observer("observe-fixed-status", '{t:"fixed-status", queued:msg.status.queued, remaining:msg.status.remaining}')
+    );
+    await red.deploy(flows);
+    const numbers = (queued, remaining) =>
+      waitFor(`${queued} queued, ${remaining} remaining`, () => {
+        const last = red.events("fixed-status").at(-1);
+        return last && last.queued === queued && last.remaining === remaining;
+      });
+    red.forget();
+    for (const payload of ["A", "B", "C"]) {
+      await inject(red, "fixed-store", payload);
+    }
+    await numbers(3, 0);
+    await inject(red, "fixed-release");
+    await numbers(1, 0);
+    await inject(red, "fixed-release");
+    await numbers(0, 1);
+    assert.deepEqual(red.events("fixed").map((event) => event.payload), ["A", "B", "C"]);
+    assert.deepEqual(red.events("error"), []);
+  });
+
   await scenario("the installed one-at-a-time example keeps work serial across restart", async () => {
     const file = path.join(red.userDir, "node_modules", pkg, "examples", "02-one-at-a-time.json");
     const example = JSON.parse(fs.readFileSync(file, "utf8"));

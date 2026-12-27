@@ -20,6 +20,11 @@
       dann ignoriert.
     </dd>
   </dl>
+  <p>
+    Ist in den Einstellungen des Nodes eine <b>feste Anzahl</b> gewählt, gibt
+    jede Nachricht diese Anzahl frei, und ihr Inhalt spielt keine Rolle.
+    <code>payload</code> und <code>reset</code> werden dann beide ignoriert.
+  </p>
 
   <h3>Details</h3>
   <p>
@@ -45,11 +50,11 @@
 
   <h4>Rückkopplungen</h4>
   <p>
-    Um Nachrichten einzeln abzuarbeiten, nach jeder verarbeiteten Nachricht
-    eine <code>1</code> an diesen Node senden. Dient dazu die verarbeitete
-    Nachricht selbst, im selben <code>change</code>-Node, der die Payload
-    setzt, auch <code>msg.reset</code> löschen. Sonst leert eine Nachricht, die
-    diese Eigenschaft zufällig hat, die Queue.
+    Um Nachrichten einzeln abzuarbeiten, die feste Anzahl 1 einstellen und das
+    Ende der Verarbeitung mit diesem Node verbinden: Jede verarbeitete
+    Nachricht fordert die nächste an. Ohne feste Anzahl würde eine verarbeitete
+    Nachricht, die zufällig die Eigenschaft <code>reset</code> hat, die Queue
+    leeren.
   </p>
   <p>
     Zahlen werden nicht addiert. Teilen sich mehrere Verarbeiter eine Queue und

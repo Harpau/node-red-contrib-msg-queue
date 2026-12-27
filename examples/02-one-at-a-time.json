@@ -11,7 +11,7 @@
         "type": "comment",
         "z": "c0ffee0000000200",
         "name": "Jobs are stored. Each finished job releases the next one.",
-        "info": "The delay node stands for the work that is done with a message, for example an HTTP request.\n\nWhen it has finished, the change node sends the number 1 to a control node. If a job is waiting it is released at once; if not, the next job that arrives is passed straight through. It also deletes msg.reset: a job that happens to have this property would otherwise empty the queue.",
+        "info": "The delay node stands for the work that is done with a message, for example an HTTP request.\n\nWhen it has finished, the message goes to a control node with the fixed number 1. If a job is waiting it is released at once; if not, the next job that arrives is passed straight through. The content of the finished job does not matter: even a job with msg.reset does not empty the queue here.",
         "x": 270,
         "y": 60,
         "wires": []
@@ -80,7 +80,7 @@
         "wires": [
             [
                 "c0ffee0000000204",
-                "c0ffee0000000205"
+                "c0ffee0000000206"
             ]
         ]
     },
@@ -102,44 +102,14 @@
         "wires": []
     },
     {
-        "id": "c0ffee0000000205",
-        "type": "change",
-        "z": "c0ffee0000000200",
-        "name": "next one",
-        "rules": [
-            {
-                "t": "set",
-                "p": "payload",
-                "pt": "msg",
-                "to": "1",
-                "tot": "num"
-            },
-            {
-                "t": "delete",
-                "p": "reset",
-                "pt": "msg"
-            }
-        ],
-        "action": "",
-        "property": "",
-        "from": "",
-        "to": "",
-        "reg": false,
-        "x": 680,
-        "y": 160,
-        "wires": [
-            [
-                "c0ffee0000000206"
-            ]
-        ]
-    },
-    {
         "id": "c0ffee0000000206",
         "type": "msg-queue control",
         "z": "c0ffee0000000200",
         "name": "after each job",
         "queue": "c0ffee0000000201",
-        "x": 880,
+        "count": "1",
+        "countType": "num",
+        "x": 700,
         "y": 160,
         "wires": []
     },
@@ -210,6 +180,8 @@
         "z": "c0ffee0000000200",
         "name": "operator",
         "queue": "c0ffee0000000201",
+        "count": "",
+        "countType": "payload",
         "x": 420,
         "y": 320,
         "wires": []

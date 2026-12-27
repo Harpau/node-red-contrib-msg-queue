@@ -91,12 +91,20 @@
   <h4>Status and completion</h4>
   <p>
     The status shows how many messages are stored and how many are still to be
-    released. A <code>complete</code> node fires for a stored message once it
+    released. A <code>status</code> node receives both numbers as
+    <code>msg.status.queued</code> and <code>msg.status.remaining</code>.
+    A <code>complete</code> node fires for a stored message once it
     is safely on disk. If a message cannot be stored, for example because the
     disk is full, the node reports an error that a <code>catch</code> node
-    receives together with the message. Releasing messages and emptying the
-    queue also need a little free space. If the release cannot be recorded, it
-    pauses; once the storage works again, a new release count resumes it.
+    receives together with the message. Stored messages can still be released
+    or discarded on a full disk; new ones are rejected until there is space
+    again. If a release cannot be recorded nevertheless, it pauses; once the
+    storage works again, a new release count resumes it.
+  </p>
+  <p>
+    If a second Node-RED on the same machine uses the same storage, the queue
+    stays closed there and shows <i>storage unavailable</i>. It starts by
+    itself once the first Node-RED has ended.
   </p>
 
   <h4>Deleting the node</h4>

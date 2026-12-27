@@ -46,10 +46,10 @@ In the editor, open *Import → Examples → @compeso/node-red-contrib-msg-queue
 
 - **01-basics**: store messages, release a number of them, stop, and empty the
   queue with a second control node. The picture above shows its first part.
-- **02-one-at-a-time**: each finished job releases the next one. Click *start*
-  once to begin. After a restart the queue continues by itself if it was
-  waiting for a job. If a job was interrupted, check its outcome first, then
-  click *start*.
+- **02-one-at-a-time**: each finished job releases the next one, through a
+  control node with the fixed number 1. Click *start* once to begin. After a
+  restart the queue continues by itself if it was waiting for a job. If a job
+  was interrupted, check its outcome first, then click *start*.
 
 ## Controlling a queue
 
@@ -58,6 +58,11 @@ In the editor, open *Import → Examples → @compeso/node-red-contrib-msg-queue
 | `msg.payload` = `5`         | The queue releases 5 messages. The number replaces what was left of an earlier number.  |
 | `msg.payload` = `0`         | The queue stops releasing at once.                                                      |
 | `msg.reset` (any value)     | The queue discards all stored messages and stops releasing. `msg.payload` is ignored.   |
+
+Instead of `msg.payload`, a control node can send a **fixed number** from its
+settings. Then every message is the command, whatever it contains. This suits
+feedback loops and buttons: wire the end of the processing straight to a control
+node with the fixed number 1, and each finished message requests the next one.
 
 A new queue starts with 0: it only stores until it receives its first number.
 Say the control node then receives `3`:
@@ -78,9 +83,8 @@ Say the control node then receives `3`:
   feedback loop and one for an operator. The most recent command applies. The
   queue can be on any flow tab.
 - **`msg.reset` works with any value**, even `false`. If processed messages are
-  fed back to a control node, delete `msg.reset` in the `change` node that sets
-  the number. Otherwise a message that happens to have this property empties
-  the queue.
+  fed back to a control node, use a fixed number: it ignores `msg.reset`.
+  Otherwise a message that happens to have this property empties the queue.
 - **Several workers on one queue** need care. If each requests its next message
   with `1`, two requests count as one when the second arrives before the first
   has been used, for example while the queue is empty. Use one worker per queue,
@@ -132,6 +136,10 @@ module.exports = {
 }
 ```
 
+The log names the directory of each queue when Node-RED starts. The file
+`queue.json` in a directory contains the ID and the name of the node it belongs
+to.
+
 - **Privacy**: messages are stored without encryption, including any passwords
   or tokens they contain. Only the account that runs Node-RED can read the
   directories and files that a queue creates. On Windows the access rights of
@@ -143,8 +151,11 @@ module.exports = {
   ```
 
 - **Disk space**: there is no size limit except the disk. If a message cannot be
-  written, a `catch` node receives the error together with the message.
-  Releasing messages and emptying the queue also need a little free space.
+  written, a `catch` node receives the error together with the message. Stored
+  messages can still be released or discarded on a full disk: each queue keeps
+  64 KiB in reserve for that. Once it uses the reserve, it accepts new messages
+  only when there is space for the reserve again. Storage, linked below, names
+  the file systems on which this can fail.
 - **Deleting a queue**: the messages belong to the node. If you delete a node
   that still holds messages, they stay on disk and a warning names the
   directory. Restoring the node brings them back. An empty queue leaves nothing
@@ -167,14 +178,20 @@ fails.
 The control node shows its last command, or `queue not found` if its queue does
 not exist or is disabled.
 
+A `status` node receives the numbers of a queue separately, as
+`msg.status.queued` and `msg.status.remaining`, for example to raise an alarm
+when a queue grows too long. They are missing while the storage is unavailable.
+
 ## Limits
 
 - First in, first out: there are no priorities and no expiry.
 - A control node inside a subflow can address a queue in the same subflow or on
   a flow tab. A queue inside a subflow cannot be addressed from outside. Every
   instance of a subflow has its own queue.
-- A queue belongs to one Node-RED instance. Never run two instances on the same
-  storage directory.
+- A queue belongs to one Node-RED instance. If a second one is started with the
+  same storage directory, its queues stay closed until the first one has ended.
+  This cannot be detected between different machines or containers, so never let
+  them share a storage directory.
 - Empty the queues before you switch to an *older* major version of Node.js: it
   may not be able to read the stored messages.
 

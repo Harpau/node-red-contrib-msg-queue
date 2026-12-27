@@ -64,6 +64,11 @@ eine gezaehlte Anzahl Nachrichten auf Anforderung ausgibt.
   ungueltig.
 - `msg.reset` (Eigenschaft vorhanden, Wert egal) leert die Queue und setzt die
   Anzahl auf 0; `msg.payload` wird dann ignoriert.
+- Mit einer festen Anzahl in den Einstellungen (`countType: "num"`, `count`)
+  ist jede Nachricht der Befehl; ihr Inhalt zaehlt nicht, auch `msg.reset`
+  nicht. Der Zweck sind Rueckkopplungen, in denen eine verarbeitete Nachricht
+  zufaellig `reset` tragen kann. Fehlt `countType` (Flows bis 0.1.1), gilt
+  `msg.payload`.
 - Eine ungueltige Eingabe, ein fehlendes Ziel und ein abgewiesener
   Schreibzugriff sind Fehler ueber `done(err)` (fuer `catch`-Nodes) und lassen
   die Queue unveraendert.
@@ -81,6 +86,8 @@ Diese Semantik ist mit dem Benutzer abgestimmt. Nicht ohne Auftrag aendern.
   Ausgabe-Anzahl an den geschriebenen State-Datensatz.
 - `lib/codec.js`: Bereinigung und Serialisierung der Nachrichten (V8-Format,
   Codec 1 und 2).
+- `lib/lock.js`: Sperre eines Queue-Verzeichnisses gegen einen zweiten
+  Prozess.
 - `lib/queue-directory.js`: Verzeichnisname einer Queue und Umgang mit
   Verzeichnissen nach dem frueheren Namensschema.
 - `lib/flows-started.js`: ein gemeinsamer Listener je Node-Typ fuer
@@ -93,8 +100,10 @@ Diese Semantik ist mit dem Benutzer abgestimmt. Nicht ohne Auftrag aendern.
   fsync-Fehler an Dateien und Verzeichnissen ueber eine Dateisystem-Attrappe
   und prueft Wiederherstellung und Formatversionen, `identity` prueft
   Verzeichnisse und Lebenszyklus, `upgrade` den Lesepfad fuer Format 1 und
-  eine Nachricht, die groesser ist als ein Segment. `test/support.js`
-  enthaelt die Laufzeit-Attrappe.
+  eine Nachricht, die groesser ist als ein Segment, `lock` die Sperre gegen
+  einen echten zweiten Prozess, `disk-full` den vollen Datentraeger.
+  `test/support.js` enthaelt die Laufzeit-Attrappe und `smallDisk`, einen
+  Datentraeger mit begrenzter Groesse.
 - `e2e/run.js`: End-to-End-Test gegen ein echtes Node-RED.
   `e2e/regressions.js`: Szenarien zu Befunden der Revision (importierte Flows
   mit aehnlichen IDs, Function-Node, Beispiel-Flow).
@@ -140,6 +149,26 @@ daran brauchen einen Test, der den Fehlerfall zeigt.
   nicht sicher entfernen, sperrt sich das Journal bis zum erneuten Oeffnen der
   Queue (`_blockedError`): Spaetere Eintraege im alten Segment koennten nach
   einem Neustart sonst verdeckt sein.
+- Ein voller Datentraeger darf Ausgabe und Reset nicht verhindern. Jeder
+  Schreibzugriff, der die Queue leert, laeuft ueber `_withReserve`: Bei ENOSPC
+  oder EDQUOT wird eine Reservedatei (`reserve-1`, `reserve-2`) an Ort und
+  Stelle ueberschrieben und zum naechsten Segment umbenannt; ist sie voll,
+  folgt die andere, und die erste kehrt in die Reserve zurueck. Die Reserve
+  nie loeschen, um Platz zu schaffen: Den nimmt sich sofort das Programm, das
+  den Datentraeger fuellt. Ein solches Segment (`reserved`) enthaelt nur
+  State-Datensaetze und endet mit Nullen. `enqueue` vervollstaendigt zuerst
+  die Reserve und weist die Nachricht ab, wenn das nicht geht. `disk-full`
+  prueft das auch auf einem Datentraeger, auf dem nie etwas frei wird
+  (`greedy`).
+- Eine Sperre darf eine Queue nie faelschlich geschlossen halten, auch nicht
+  nach `kill -9`, Stromausfall oder in einem Container mit immer gleicher
+  Prozess-ID. `lib/lock.js` verlaesst sich deshalb nur auf Angaben des
+  Betriebssystems: exklusives Oeffnen auf macOS, BSD und Windows; auf Linux
+  Prozess-ID, Boot-ID und Startzeit aus `/proc` sowie die Inode der
+  Sperrdatei. Alle anderen Fehler beim Sperren fuehren zum Betrieb ohne Sperre.
+  Ist die Queue belegt, versucht es der Node alle fuenf Sekunden erneut.
+- Zum Lesen einer Queue genuegen die `.mqj`-Dateien. `lock`, `queue.json` und
+  die Reserve sind Hilfsdateien; Fehler bei ihnen halten die Queue nicht auf.
 - Sequenznummern steigen ueber die gesamte Lebensdauer einer Queue und werden
   nie wiederverwendet (`next` im State-Datensatz).
 - Jeder Datensatz hat eine CRC-32. Ein unvollstaendiger Datensatz am Ende der
@@ -207,6 +236,11 @@ daran brauchen einen Test, der den Fehlerfall zeigt.
   laesst sie neu zeichnen. So folgen Marker, Label und Deploy-Rueckfrage
   sofort, wenn eine Queue geloescht, wiederhergestellt, importiert,
   umbenannt oder in einen Subflow verschoben wird.
+- Waehrend der Dialog eines Steuerungs-Nodes offen ist, kennt nur das Feld
+  `node-input-countType` die gewaehlte Art der Anzahl. Die `validate`-Funktion
+  von `count` fragt es deshalb fuer genau diesen Node (`editing`) und sonst die
+  gespeicherte Eigenschaft: `onpaletteadd` prueft auch dann alle
+  Steuerungs-Nodes, wenn ein Dialog offen ist.
 - Die Liste "Steuerung" im Dialog des Queue-Nodes fragt die
   `validate`-Funktion des Steuerungs-Typs und nennt nur Steuerungs-Nodes, die
   die Queue erreichen. Die Regel `canAddress` steht damit an einer Stelle.

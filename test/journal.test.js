@@ -8,7 +8,7 @@ const zlib = require("node:zlib");
 
 const { Journal, FILE_HEADER_BYTES, RECORD_HEADER_BYTES, FORMAT_VERSION } = require("../lib/journal");
 const { crc32js } = require("../lib/crc32");
-const { tempDir, segmentFiles, fastFs } = require("./support");
+const { copyRunning, tempDir, segmentFiles, fastFs } = require("./support");
 
 const referenceCrc = typeof zlib.crc32 === "function" ? zlib.crc32 : crc32js;
 
@@ -216,7 +216,7 @@ test("a killed process keeps everything that was written", async (t) => {
   // the message was never sent and has to come back.
   first.read();
   // The files as a killed process leaves them: nothing is flushed or closed.
-  fs.cpSync(dir, crashed, { recursive: true });
+  copyRunning(dir, crashed);
   await close(first);
 
   const { journal, report } = open(crashed);
@@ -649,7 +649,7 @@ test("clear is not undone by a crash", async (t) => {
     first.enqueue(body(i));
   }
   first.clear();
-  fs.cpSync(dir, crashed, { recursive: true });
+  copyRunning(dir, crashed);
   await close(first);
   const { journal, report } = open(crashed);
   assert.equal(report.messages, 0);
@@ -731,7 +731,7 @@ test("a completion that enqueues during segment rotation preserves FIFO and sequ
   await Promise.resolve();
   assert.equal(third, 3);
   const snapshot = path.join(tempDir(t), "crash");
-  fs.cpSync(dir, snapshot, { recursive: true });
+  copyRunning(dir, snapshot);
   assert.deepEqual(readAll(journal), expected(1, 3));
   await close(journal);
   const reopened = open(snapshot).journal;
@@ -1125,10 +1125,10 @@ test("random operations with restarts and several files match a simple model", a
     } else {
       // Killed process: continue from a copy of the files as they are.
       const copy = path.join(tempDir(t), "copy");
-      fs.cpSync(dir, copy, { recursive: true });
+      copyRunning(dir, copy);
       await close(journal);
       fs.rmSync(dir, { recursive: true, force: true });
-      fs.cpSync(copy, dir, { recursive: true });
+      copyRunning(copy, dir);
       journal = open(dir, options).journal;
     }
     assert.equal(journal.length, model.queue.length, `length after step ${step}`);
