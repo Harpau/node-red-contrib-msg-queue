@@ -279,7 +279,12 @@ npm run pack:check
 - Die CI (`.github/workflows/ci.yml`) fuehrt die Unit-Tests auf Node.js
   22.0.0, 22, 24 und 26 unter Linux sowie auf Windows und macOS aus, und den
   End-to-End-Test mit Node-RED 4.0.0, 4.x und der neuesten Version. Unter
-  Windows werden die vier Tests zum fsync von Verzeichnissen uebersprungen.
+  Windows werden neun Tests uebersprungen: fuenf zum fsync von Verzeichnissen,
+  zwei zu Zugriffsrechten, einer zur Kopie einer laufenden Queue und einer zum
+  Warten bei einem frueheren Verzeichnisnamen.
+- Ein Test schliesst seine Queue, bevor `tempDir` das Verzeichnis entfernt:
+  Windows loescht die Sperrdatei einer offenen Queue nicht. `t.after` laeuft in
+  der Reihenfolge der Anmeldung, also erst nach dem Aufraeumen von `tempDir`.
 - Ein echter fsync dauert auf macOS etwa 20 ms. Tests, die eine Queue oft
   oeffnen, verwenden deshalb `fastFs` aus `test/support.js`. Abstuerze werden
   durch Kopieren oder Abschneiden der Dateien simuliert, nicht durch
