@@ -24,6 +24,7 @@
     },
     "errors": {
       "ambiguous-directory": "Das bisherige Queue-Verzeichnis __legacy__ lässt sich keiner Node-ID eindeutig zuordnen. Node-RED anhalten, das Verzeichnis sichern und den Eigentümer ermitteln. Erst dann das ganze Verzeichnis zum neuen Pfad der zugehörigen Queue verschieben. Für diesen Node lautet er __directory__. Vorhandene Daten am Ziel aufbewahren und getrennt prüfen.",
+      "stopping": "Der Node „msg queue“ wird gerade beendet und nimmt keine Nachrichten und Befehle mehr an",
       "unavailable": "Der Queue-Speicher in __directory__ kann nicht verwendet werden: __error__",
       "storage": "Schreiben in den Queue-Speicher in __directory__ ist fehlgeschlagen: __error__",
       "not-storable": "Die Nachricht lässt sich nicht speichern: __error__",

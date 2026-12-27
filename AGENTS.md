@@ -2,8 +2,14 @@
 
 ## Einstieg fuer neue Chats
 
-- README.md beschreibt das oeffentliche Verhalten und die Zusagen an Nutzer;
-  diese Datei beschreibt Aufbau, Invarianten und Arbeitsregeln.
+- README.md beschreibt das oeffentliche Verhalten und die Zusagen an Nutzer,
+  [docs/STORAGE.md](docs/STORAGE.md) die Einzelheiten des Speichers; diese
+  Datei beschreibt Aufbau, Invarianten und Arbeitsregeln.
+- Die README erscheint auch auf npm und in der Flow Library. Beide zeigen sie
+  ohne das Repository, und `docs` gehoert nicht zum Paket: Links und Bilder
+  brauchen absolute Adressen; ein Test prueft das. Das Bild
+  `docs/images/basics.png` zeigt den Anfang des Beispiels `01-basics` und wird
+  vom Branch `main` geladen.
 - [docs/ABNAHME-0.1.0.md](docs/ABNAHME-0.1.0.md) haelt die Abnahme von 0.1.0
   fest: die 15 Befunde der Revision mit Korrektur und Testnachweis, die
   Release-Pruefungen und das gepruefte Archiv.
@@ -77,6 +83,10 @@ Diese Semantik ist mit dem Benutzer abgestimmt. Nicht ohne Auftrag aendern.
   Codec 1 und 2).
 - `lib/queue-directory.js`: Verzeichnisname einer Queue und Umgang mit
   Verzeichnissen nach dem frueheren Namensschema.
+- `lib/flows-started.js`: ein gemeinsamer Listener je Node-Typ fuer
+  `flows:started`. `RED.events` gehoert der ganzen Laufzeit und behaelt das
+  Node.js-Limit von zehn Listenern je Ereignis; ein Listener je Node loest ab
+  dem elften eine Warnung aus.
 - `lib/crc32.js`: CRC-32, nutzt `zlib.crc32`, wo vorhanden.
 - `nodes/*.html`, `nodes/locales/{en-US,de}`: Editor, Hilfetexte, Texte.
 - `test/*.test.js`: Unit-Tests ohne Node-RED. `journal-io` injiziert
@@ -92,8 +102,8 @@ Diese Semantik ist mit dem Benutzer abgestimmt. Nicht ohne Auftrag aendern.
 
 ## Invarianten des Speichers
 
-Diese Punkte tragen die Zusagen aus der README. Aenderungen daran brauchen
-einen Test, der den Fehlerfall zeigt.
+Diese Punkte tragen die Zusagen aus README und docs/STORAGE.md. Aenderungen
+daran brauchen einen Test, der den Fehlerfall zeigt.
 
 - Jede Aenderung wird als Datensatz angehaengt und synchron an das
   Betriebssystem uebergeben (`writevSync`), bevor der Node weiterarbeitet.
@@ -116,8 +126,13 @@ einen Test, der den Fehlerfall zeigt.
 - Neue Verzeichnisse und der Name einer neuen Segmentdatei werden auf POSIX
   per fsync des Verzeichnisses gesichert, der Name eines Segments, bevor sein
   erster Datensatz geschrieben wird. Fehler dabei werden gemeldet, nicht
-  uebergangen. Unter Windows bietet Node.js dafuer keinen Weg; die README
-  nennt die Folge.
+  uebergangen. Unter Windows bietet Node.js dafuer keinen Weg;
+  docs/STORAGE.md nennt die Folge.
+- Nachrichten koennen vertrauliche Daten enthalten. Neue Verzeichnisse
+  entstehen mit Modus 700, Segmentdateien und `undecodable-*.bin` mit 600. Die
+  Rechte vorhandener Verzeichnisse und Dateien aendert der Node nicht, damit
+  Vorgaben eines Administrators erhalten bleiben; Queues aus 0.1.1 und
+  frueher behalten deshalb ihre alten Rechte (README nennt den Befehl).
 - Jede Segmentdatei beginnt mit einem State-Datensatz. Aeltere Segmente werden
   erst geloescht, wenn der State, der ihre Nachrichten als ausgegeben vermerkt,
   per fsync gesichert ist.
@@ -144,7 +159,9 @@ einen Test, der den Fehlerfall zeigt.
   Schnellpfad. Gewoehnliche Objekte werden an ihren eigenen aufzaehlbaren
   Schluesseln kopiert, nicht am Prototyp erkannt: Objekte aus dem
   JavaScript-Kontext eines Function-Nodes haben einen anderen
-  `Object.prototype`. Codec 1 ist ein V8-Wert, Codec 2 fuehrt zusaetzlich die
+  `Object.prototype`. Ein Objekt, dessen Inhalt vollstaendig entfernt wurde,
+  entfaellt als Ganzes, damit etwa `msg.res` nicht als leeres Objekt
+  zurueckkommt; die Nachricht selbst, Arrays, Maps und Sets bleiben. Codec 1 ist ein V8-Wert, Codec 2 fuehrt zusaetzlich die
   eigenen Felder von Error-Objekten im selben Objektgraphen.
 - Gelesene Nutzdaten werden kopiert: `v8.deserialize` liefert Buffer, die auf
   den Eingabepuffer zeigen.
@@ -153,15 +170,15 @@ einen Test, der den Fehlerfall zeigt.
   vergroessert die Zahl der Nachrichten, die bei einem Absturz unterwegs
   verloren gehen koennen.
 - Der Verzeichnisname einer Queue ist `~` gefolgt vom SHA-256 ueber die
-  Node-ID in UTF-16LE (`queueDirectory`). Die README nennt die Regel mit einem
-  Beispiel; ein Test haelt beides zusammen.
+  Node-ID in UTF-16LE (`queueDirectory`). docs/STORAGE.md nennt die Regel mit
+  einem Beispiel; ein Test haelt beides zusammen.
 - Ein Verzeichnis nach dem Schema von `ebf679f` (bereinigte Node-ID) wird nur
   weiterverwendet, wenn sein Name die ID eindeutig bestimmt. Bei `_` im Namen,
   auf einem Dateisystem ohne Unterscheidung von Gross- und Kleinschreibung
   (dort bei fast jeder ID), bei einem Alias mit Punkt am Ende oder wenn altes
   und neues Verzeichnis nebeneinander bestehen, oeffnet der Node nichts,
   meldet beide Pfade und bleibt ohne Speicher. Die Pruefung liest nur. Die
-  manuelle Zuordnung steht in der README.
+  manuelle Zuordnung steht in docs/STORAGE.md.
 - Die Journaldateien einer Queue werden nur entfernt, wenn der Node aus der
   Flow-Konfiguration geloescht wurde und keine Nachricht mehr gespeichert ist;
   eine offene Ausgabe-Anzahl haelt sie dann nicht. Enthaelt die geloeschte

@@ -1,5 +1,7 @@
 "use strict";
 
+const { flowsStarted } = require("../lib/flows-started");
+
 const QUEUE_TYPE = "msg-queue";
 
 /**
@@ -32,6 +34,8 @@ function describe(payload) {
 }
 
 module.exports = function registerMsgQueueControlNode(RED) {
+  const starting = flowsStarted(RED);
+
   function MsgQueueControlNode(config) {
     RED.nodes.createNode(this, config);
     const node = this;
@@ -64,19 +68,16 @@ module.exports = function registerMsgQueueControlNode(RED) {
 
     // Checked once all nodes exist, so that a control node whose queue was
     // deleted or disabled is visible in the editor before it is used.
-    let startListener = null;
-    if (RED.events && typeof RED.events.on === "function") {
-      startListener = () => {
-        if (findQueue() === null) {
-          showMissingQueue();
-        } else if (missingShown) {
-          // The queue is back, for example after its flow was enabled again.
-          missingShown = false;
-          showStatus({});
-        }
-      };
-      RED.events.on("flows:started", startListener);
+    function onFlowsStarted() {
+      if (findQueue() === null) {
+        showMissingQueue();
+      } else if (missingShown) {
+        // The queue is back, for example after its flow was enabled again.
+        missingShown = false;
+        showStatus({});
+      }
     }
+    starting.add(onFlowsStarted);
 
     node.on("input", (msg, send, done) => {
       const target = findQueue();
@@ -106,10 +107,7 @@ module.exports = function registerMsgQueueControlNode(RED) {
     });
 
     node.on("close", () => {
-      if (startListener !== null) {
-        RED.events.removeListener("flows:started", startListener);
-        startListener = null;
-      }
+      starting.remove(onFlowsStarted);
     });
   }
 

@@ -9,7 +9,7 @@ const { Journal } = require("../lib/journal");
 const codec = require("../lib/codec");
 const registerMsgQueueNode = require("../nodes/msg-queue");
 const { parseCount } = require("../nodes/msg-queue-control");
-const { tempDir, tick, ticks, quiet, fastFs, createRuntime, lastStatus, payloads } = require("./support");
+const { tempDir, tick, ticks, quiet, fastFs, segmentFiles, createRuntime, lastStatus, payloads } = require("./support");
 
 function message(index) {
   return { _msgid: `id-${index}`, topic: "t", payload: index };
@@ -419,12 +419,12 @@ test("parts that cannot be stored are removed with one warning per kind of messa
 
   assert.equal((await runtime.receive(queue, http())).error, null);
   assert.equal((await runtime.receive(queue, http())).error, null);
-  assert.deepEqual(queue.warnings, ['msg-queue.warn.dropped {"properties":"msg.req.on, msg.res.send"}']);
+  assert.deepEqual(queue.warnings, ['msg-queue.warn.dropped {"properties":"msg.req, msg.res"}']);
   assert.equal((await runtime.receive(queue, { payload: 1, callback() {} })).error, null);
   assert.equal(queue.warnings.length, 2);
 
   await command(runtime, control, { payload: 3 });
-  assert.deepEqual(queue.sent, [{ payload: { id: 1 }, req: {}, res: {} }, { payload: { id: 1 }, req: {}, res: {} }, { payload: 1 }]);
+  assert.deepEqual(queue.sent, [{ payload: { id: 1 } }, { payload: { id: 1 } }, { payload: 1 }]);
 
   // Passed straight through: nothing is removed.
   await command(runtime, control, { payload: 1 });
@@ -833,6 +833,106 @@ test("stopping a queue before the flows have started leaves no listener behind",
   assert.equal(runtime.events.listenerCount("flows:started"), 1);
   await runtime.stop(queue);
   assert.equal(runtime.events.listenerCount("flows:started"), 0);
+});
+
+test("any number of nodes shares one listener per node type", async (t) => {
+  const userDir = tempDir(t);
+  const runtime = createRuntime({ userDir });
+  const queues = range(1, 12).map((i) => runtime.queue(`queue-${i}`));
+  const controls = range(1, 12).map((i) => runtime.control(`queue-${i}`, `control-${i}`));
+  const orphan = runtime.control("no-such-node", "control-orphan");
+  // More than ten make Node.js print a warning about a memory leak.
+  assert.equal(runtime.events.listenerCount("flows:started"), 2);
+
+  await runtime.stop(controls[0]);
+  await runtime.stop(queues[0]);
+  runtime.flowsStarted();
+  for (const queue of queues.slice(1)) {
+    assert.equal(queue.statuses.length, 2, "every running queue publishes its status again");
+  }
+  assert.equal(queues[0].statuses.length, 1, "a stopped queue is not called any more");
+  assert.equal(lastStatus(orphan).text, "msg-queue-control.status.no-queue");
+  assert.equal(runtime.events.listenerCount("flows:started"), 1, "queues only wait for the first start");
+
+  // Nodes that a later deploy adds are served as well.
+  const added = runtime.queue("queue-added");
+  assert.equal(runtime.events.listenerCount("flows:started"), 2);
+  runtime.flowsStarted();
+  assert.equal(added.statuses.length, 2);
+  assert.equal(queues[1].statuses.length, 2);
+
+  for (const node of [...controls.slice(1), orphan, ...queues.slice(1), added]) {
+    await runtime.stop(node);
+  }
+  assert.equal(runtime.events.listenerCount("flows:started"), 0);
+});
+
+test("a queue that is being stopped says so to late messages and commands", async (t) => {
+  const userDir = tempDir(t);
+  const runtime = createRuntime({ userDir });
+  const queue = runtime.queue();
+  const control = runtime.control();
+  await store(runtime, queue, 1, 2);
+  await runtime.stop(queue);
+  const stopping = /^msg-queue\.errors\.stopping$/;
+  assert.throws(() => queue.setReleaseCount(1, () => {}), { message: stopping });
+  assert.throws(() => queue.resetQueue(() => {}), { message: stopping });
+  const late = await runtime.receive(queue, message(3));
+  assert.match(late.error.message, stopping);
+  assert.deepEqual(late.sent, []);
+  assert.deepEqual(queue.errors, [], "a late message is not a storage error");
+  await runtime.stop(control);
+
+  const after = createRuntime({ userDir });
+  const restarted = after.queue();
+  assert.equal(restarted.getQueueState().queued, 2);
+  await after.stop(restarted);
+});
+
+test("only the owner can read what a queue stores", { skip: process.platform === "win32" }, async (t) => {
+  const mode = (file) => (fs.statSync(file).mode & 0o777).toString(8);
+  // A permissive umask, so that the modes come from the package.
+  const umask = process.umask(0o000);
+  t.after(() => process.umask(umask));
+  const userDir = tempDir(t);
+  const runtime = createRuntime({ userDir, overrides: { journalOptions: { fs: fastFs, syncDelay: 0, segmentBytes: 200 } } });
+  const queue = runtime.queue();
+  await store(runtime, queue, 1, 6);
+  const files = segmentFiles(queue.directory);
+  assert.ok(files.length > 1, "later segments are covered too");
+  for (const file of files) {
+    assert.equal(mode(file), "600", file);
+  }
+  assert.equal(mode(queue.directory), "700");
+  assert.equal(mode(path.dirname(queue.directory)), "700");
+  await runtime.stop(queue);
+
+  // Raw data of a message that cannot be restored is just as private.
+  const journal = new Journal(queue.directory, { fs: fastFs, syncDelay: 0 });
+  journal.open();
+  journal.clear();
+  journal.enqueue(Buffer.from("not a message"), codec.CODEC_V8);
+  await new Promise((resolve) => journal.close(resolve));
+  const after = createRuntime({ userDir });
+  const restarted = after.queue();
+  const control = after.control();
+  await command(after, control, { payload: 1 });
+  const saved = fs.readdirSync(queue.directory).filter((name) => name.startsWith("undecodable-"));
+  assert.equal(saved.length, 1);
+  assert.equal(mode(path.join(queue.directory, saved[0])), "600");
+  await after.stop(restarted);
+  await after.stop(control);
+});
+
+test("access rights that an administrator gave a queue directory are kept", { skip: process.platform === "win32" }, async (t) => {
+  const userDir = tempDir(t);
+  const runtime = createRuntime({ userDir });
+  const queue = runtime.queue();
+  await runtime.stop(queue);
+  fs.chmodSync(queue.directory, 0o750);
+  const restarted = runtime.queue();
+  assert.equal(fs.statSync(queue.directory).mode & 0o777, 0o750);
+  await runtime.stop(restarted);
 });
 
 test("only whole numbers of 0 or more are accepted as a count", () => {

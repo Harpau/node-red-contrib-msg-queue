@@ -490,6 +490,8 @@ test("the README documents the nodes, the guarantees and the limits", () => {
     "msgQueueDir",
     "msg.reset",
     "power failure",
+    "without encryption",
+    "can no longer be answered",
     `Node.js \`${pkg.engines.node}\``,
     `Node-RED \`${pkg.engines["node-red"]}\``,
   ]) {
@@ -500,18 +502,47 @@ test("the README documents the nodes, the guarantees and the limits", () => {
   }
 });
 
-test("the README command prints the directory name a queue really uses", () => {
+test("links in the README and the help texts lead to files of this repository", () => {
+  const repository = "github.com/Harpau/node-red-contrib-msg-queue";
+  const texts = { "README.md": read("README.md") };
+  for (const file of Object.values(nodes)) {
+    for (const language of LANGUAGES) {
+      const name = path.join("nodes", "locales", language, `${path.basename(file, ".js")}.html`);
+      texts[name] = read(name);
+      assert.ok(texts[name].includes(`https://${repository}#readme`), `${name} links to the README`);
+    }
+  }
+  let files = 0;
+  for (const [name, text] of Object.entries(texts)) {
+    const targets = Array.from(text.matchAll(/\]\(([^)\s]+)\)|(?:href|src)="([^"]+)"/g), (match) => match[1] || match[2]);
+    for (const target of targets) {
+      // npm and the Flow Library show the README without the repository, and
+      // docs is not part of the package: relative links would lead nowhere.
+      assert.match(target, /^https:\/\//, `${name}: ${target} is absolute`);
+      const match = /^https:\/\/(?:github\.com\/Harpau\/node-red-contrib-msg-queue\/blob|raw\.githubusercontent\.com\/Harpau\/node-red-contrib-msg-queue)\/main\/([^#?]+)$/.exec(target);
+      if (match) {
+        files += 1;
+        assert.ok(fs.existsSync(path.join(ROOT, match[1])), `${name}: ${match[1]} exists`);
+      } else {
+        assert.match(target, /^https:\/\/github\.com\/Harpau\/node-red-contrib-msg-queue(#readme|\/issues)$/, `${name}: ${target}`);
+      }
+    }
+  }
+  assert.ok(files >= 4);
+});
+
+test("the documented command prints the directory name a queue really uses", () => {
   const { queueDirectory } = require("../lib/queue-directory");
-  const readme = read("README.md");
-  const shown = /```bash\r?\n(node -p "[^"\r\n]+" (\S+))\r?\n```\r?\n\r?\n```text\r?\n(~[0-9a-f]{64})\r?\n```/.exec(readme);
-  assert.ok(shown, "the README shows the command and its output");
+  const storage = read("docs", "STORAGE.md");
+  const shown = /```bash\r?\n(node -p "[^"\r\n]+" (\S+))\r?\n```\r?\n\r?\n```text\r?\n(~[0-9a-f]{64})\r?\n```/.exec(storage);
+  assert.ok(shown, "docs/STORAGE.md shows the command and its output");
   const [, command, id, name] = shown;
   assert.equal(name, path.basename(queueDirectory({ userDir: ROOT }, id)));
   // Run as written, in the default shell of the platform, with this Node.js.
   const printed = execSync(command.replace(/^node /, `"${process.execPath}" `), { encoding: "utf8" }).trim();
   assert.equal(printed, name);
 
-  // The same rule for a queue inside a subflow instance, as the README says.
+  // The same rule for a queue inside a subflow instance, as the document says.
   const inSubflow = "5f3c1a9be21d48a7-a1b2c3d4e5f60718";
   const hash = createHash("sha256").update(inSubflow, "utf16le").digest("hex");
   assert.equal(path.basename(queueDirectory({ userDir: ROOT }, inSubflow)), `~${hash}`);

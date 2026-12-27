@@ -131,7 +131,7 @@ function buildFlows({ withQueue = true, tabDisabled = false } = {}) {
         "  topic: msg.topic,",
         "  id: msg._msgid,",
         "  hasReq: msg.req !== undefined && typeof msg.req.get === \"function\",",
-        "  hasRes: msg.res !== undefined && msg.res._res !== undefined,",
+        "  hasRes: msg.res !== undefined,",
         "  buffer: Buffer.isBuffer(msg.buffer) ? msg.buffer.toString() : null,",
         "  when: msg.when instanceof Date ? msg.when.getTime() : null,",
         // The function node has its own Map constructor, so instanceof does not apply here.
@@ -594,7 +594,7 @@ ${extra}};
     await red.post("/e2e/raw", { order: 1 });
     await red.post("/e2e/raw", { order: 2 });
     await red.expectStatus("2 queued");
-    assert.equal((red.output.match(/cannot be stored and were removed before queueing: msg\.req, msg\.res\._res/g) || []).length, 1, "warned once");
+    assert.equal((red.output.match(/cannot be stored and were removed before queueing: msg\.req, msg\.res$/gm) || []).length, 1, "warned once");
     await red.release(3);
     await waitFor("two outputs", () => red.events("out").length === 2);
     for (const entry of red.events("out")) {
@@ -813,7 +813,7 @@ ${extra}};
   await scenario("Node-RED shuts down cleanly and logged no errors", async () => {
     const result = await red.stop();
     assert.equal(result.code, 0);
-    const problems = red.allOutput.split("\n").filter((line) => /\[error\]|uncaught|unhandled/i.test(line));
+    const problems = red.allOutput.split("\n").filter((line) => /\[error\]|uncaught|unhandled|MaxListenersExceeded/i.test(line));
     assert.deepEqual(problems, []);
   });
 });

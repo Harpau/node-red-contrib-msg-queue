@@ -1,0 +1,119 @@
+# Storage
+
+How `@compeso/node-red-contrib-msg-queue` keeps messages on disk. You do not
+need this to use the nodes; it helps with backups, moves and repairs. The byte
+layout of the files is described at the top of
+[lib/journal.js](../lib/journal.js).
+
+## Directory of a queue
+
+Each queue has its own directory under `msg-queue` in the Node-RED user
+directory, or under the directory set with `msgQueueDir`:
+
+```text
+<user directory>/msg-queue/~<hash of node ID>/
+```
+
+The hash is the SHA-256 of the node ID in UTF-16LE encoding, written as 64
+hexadecimal digits. The editor shows the ID of a selected node in the Info
+sidebar. This command prints the directory name of the queue with the ID
+`a1b2c3d4e5f60718`:
+
+```bash
+node -p "'~' + require('crypto').createHash('sha256').update(process.argv[1], 'utf16le').digest('hex')" a1b2c3d4e5f60718
+```
+
+```text
+~2cf78e1f4353095ce5614de93eda5f1d85f7acb83858e5ca094339f2dcd94b6a
+```
+
+A queue inside a subflow has the ID that Node-RED gives it at runtime: the ID
+of the subflow instance, a hyphen and the ID of the queue node in the subflow.
+For nested subflows the IDs of the outer instances come first.
+
+## Access rights
+
+A queue creates its directories with mode 700 and its files with mode 600: only
+the account that runs Node-RED can read them. On Windows the access rights of
+the parent directory apply.
+
+The modes of directories and files that already exist are not changed. This
+also applies to queues that version 0.1.1 or an earlier version created with
+the default modes of the system. The README shows how to restrict them.
+
+If you give another account access to a queue directory, for example for a
+backup, files that the queue creates later are private again. Run such a backup
+as the Node-RED account or as an administrator.
+
+## Files
+
+- The data is written to numbered files (segments). The queue starts a new
+  segment at around 8 MiB. A single larger message is stored whole in one
+  segment. Segments whose messages have all been released are deleted. An empty
+  queue starts a fresh segment once the active one has reached 1 MiB.
+- Memory use does not grow with the number of stored messages. When a queue
+  starts, its files are read once, so a very large backlog makes the start take
+  longer.
+- Messages are stored in the serialisation format of Node.js (V8), which newer
+  Node.js versions can read. Empty the queues before you switch to an older
+  major version of Node.js.
+
+## When data reaches the disk
+
+- A message is handed to the operating system before the node finishes handling
+  it, and the note that a message has been released is written before the
+  message is sent. That is why a crash of Node-RED neither loses a stored
+  message nor repeats a released one.
+- The operating system is asked to flush the data to the disk about a tenth of a
+  second after a change, for everything that happened in that time together.
+  After a power failure, changes that were not flushed yet can be missing: a
+  message stored just before, or the note that a message was released, in which
+  case this message is sent again after the restart. Disks that acknowledge a
+  flush without performing it widen this window.
+- On Windows, Node.js can flush the files but cannot separately flush their
+  directory entries. A power failure can therefore make a newly created queue
+  directory or segment unavailable even after a file flush.
+
+## When something goes wrong
+
+- **A message cannot be written**, for example because the disk is full: the
+  node reports an error, and a `catch` node receives it together with the
+  message.
+- **A release or a reset cannot be recorded**: it does not take place, and the
+  messages stay stored. Both need a little free space. Once the storage works
+  again, a new release count starts the release. A successfully stored message
+  also resumes it if a release count is still pending.
+- **Power failure during a write**: every record has a checksum. A record that
+  was only partly written is discarded on the next start, with a warning.
+- **Damaged file**: the node logs an error, skips the unreadable messages and
+  keeps the rest.
+- **A message that Node.js cannot restore** is skipped with an error, and its
+  raw data is saved as `undecodable-<number>.bin` in the queue directory. The
+  file is not deleted automatically.
+
+## Backup and move
+
+Stop Node-RED and copy the queue directory. To move all queues, copy the
+directory `msg-queue` to its new place and set `msgQueueDir`. The queues find
+their messages again as long as the node IDs stay the same.
+
+## Queues from builds before 0.1.0
+
+This section only concerns builds from the repository before the first npm
+release. Version 0.1.0 and later read their journal format 1 and write
+format 2. To return to such a build, restore a backup.
+
+These builds derived the directory name directly from the node ID. An existing
+directory is reused when its name identifies the node unambiguously. Some names
+could represent several IDs, for example `line A` and `line_A`; letter case can
+be ambiguous on a case-insensitive file system. In that case the node reports
+the old path and the new path for its own ID, and stops before opening the
+journal.
+
+1. Stop Node-RED and back up the old directory.
+2. Establish which queue owns its contents, using your flow history or backups.
+3. Move the whole directory to the new path which that node reported.
+
+If the destination already exists, preserve both directories and resolve their
+contents separately. If messages from separate queues were already mixed,
+recover the individual queues from backups where possible.

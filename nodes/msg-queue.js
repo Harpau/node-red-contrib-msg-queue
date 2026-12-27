@@ -5,6 +5,7 @@ const path = require("node:path");
 
 const { Journal } = require("../lib/journal");
 const codec = require("../lib/codec");
+const { flowsStarted } = require("../lib/flows-started");
 const { queueDirectory, existingQueueDirectory } = require("../lib/queue-directory");
 
 // One release from the stored backlog per event loop turn gives downstream
@@ -18,6 +19,7 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
   const journalOptions = overrides.journalOptions || {};
   const drainBatch = overrides.drainBatch || DRAIN_BATCH;
   const statusInterval = overrides.statusInterval === undefined ? STATUS_INTERVAL_MS : overrides.statusInterval;
+  const starting = flowsStarted(RED);
 
   function MsgQueueNode(config) {
     RED.nodes.createNode(this, config);
@@ -30,7 +32,6 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
     let openError = null;
     let closed = false;
     let drainHandle = null;
-    let startListener = null;
     let statusTimer = null;
     let statusPending = false;
     let lastStatus = "";
@@ -132,7 +133,7 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
       const file = path.join(node.directory, `undecodable-${record.seq}.bin`);
       let saved = true;
       try {
-        fs.writeFileSync(file, record.payload);
+        fs.writeFileSync(file, record.payload, { mode: 0o600 });
       } catch (_) {
         saved = false;
       }
@@ -185,7 +186,10 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
     }
 
     function unavailable() {
-      return new Error(RED._("msg-queue.errors.unavailable", { error: openError ? openError.message : "", directory: node.directory }));
+      if (closed) {
+        return new Error(RED._("msg-queue.errors.stopping"));
+      }
+      return new Error(RED._("msg-queue.errors.unavailable", { error: openError.message, directory: node.directory }));
     }
 
     function storageFailure(err) {
@@ -278,8 +282,7 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
     }
 
     function onFlowsStarted() {
-      RED.events.removeListener("flows:started", startListener);
-      startListener = null;
+      starting.remove(onFlowsStarted);
       // Node-RED only hands a status to status nodes once the flows are
       // running, so the one published above did not reach them.
       lastStatus = "";
@@ -292,15 +295,12 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
     }
 
     updateStatus();
-    if (RED.events && typeof RED.events.on === "function") {
-      startListener = onFlowsStarted;
-      RED.events.on("flows:started", startListener);
-    } else if (journal !== null && journal.remaining > 0 && journal.length > 0) {
+    if (!starting.add(onFlowsStarted) && journal !== null && journal.remaining > 0 && journal.length > 0) {
       scheduleDrain();
     }
 
     node.on("input", (msg, send, done) => {
-      if (journal === null) {
+      if (journal === null || closed) {
         done(unavailable());
         return;
       }
@@ -353,10 +353,7 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
         clearTimeout(statusTimer);
         statusTimer = null;
       }
-      if (startListener !== null) {
-        RED.events.removeListener("flows:started", startListener);
-        startListener = null;
-      }
+      starting.remove(onFlowsStarted);
       if (journal === null) {
         done();
         return;

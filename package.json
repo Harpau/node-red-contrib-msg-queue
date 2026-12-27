@@ -21,10 +21,14 @@
   "keywords": [
     "node-red",
     "queue",
+    "message-queue",
+    "fifo",
     "persistent",
     "durable",
+    "store-and-forward",
     "buffer",
     "gate",
+    "throttle",
     "flow-control",
     "backpressure"
   ],

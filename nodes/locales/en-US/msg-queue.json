@@ -24,6 +24,7 @@
     },
     "errors": {
       "ambiguous-directory": "The old queue directory __legacy__ could belong to several node IDs. Stop Node-RED, back up the directory and identify its owner. Then move the whole directory to that queue's new path. For this node the path is __directory__. Preserve and check any existing destination data separately.",
+      "stopping": "The msg queue node is being stopped and no longer accepts messages or commands",
       "unavailable": "The queue storage in __directory__ cannot be used: __error__",
       "storage": "Writing to the queue storage in __directory__ failed: __error__",
       "not-storable": "The message cannot be stored: __error__",

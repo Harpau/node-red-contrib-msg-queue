@@ -15,8 +15,9 @@
     <dt class="optional">reset <span class="property-type">beliebig</span></dt>
     <dd>
       Hat die Nachricht diese Eigenschaft, verwirft die Queue alle
-      gespeicherten Nachrichten und gibt nichts mehr aus.
-      <code>payload</code> wird dann ignoriert.
+      gespeicherten Nachrichten und gibt nichts mehr aus. Der Wert spielt keine
+      Rolle: Auch <code>false</code> leert die Queue. <code>payload</code> wird
+      dann ignoriert.
     </dd>
   </dl>
 
@@ -41,4 +42,25 @@
     unverändert. Um eine Queue lange offen zu halten, eine große Zahl senden.
   </p>
   <p>Der Node hat keinen Ausgang. Sein Status zeigt den letzten Befehl.</p>
+
+  <h4>Rückkopplungen</h4>
+  <p>
+    Um Nachrichten einzeln abzuarbeiten, nach jeder verarbeiteten Nachricht
+    eine <code>1</code> an diesen Node senden. Dient dazu die verarbeitete
+    Nachricht selbst, im selben <code>change</code>-Node, der die Payload
+    setzt, auch <code>msg.reset</code> löschen. Sonst leert eine Nachricht, die
+    diese Eigenschaft zufällig hat, die Queue.
+  </p>
+  <p>
+    Zahlen werden nicht addiert. Teilen sich mehrere Verarbeiter eine Queue und
+    fordert jeder seine nächste Nachricht mit <code>1</code> an, zählen zwei
+    Anforderungen als eine, wenn die zweite eintrifft, bevor die erste
+    verbraucht ist, zum Beispiel solange die Queue leer ist. Je Queue nur einen
+    Verarbeiter einsetzen oder die Anzahl der freien Verarbeiter senden.
+  </p>
+
+  <h3>Referenzen</h3>
+  <ul>
+    <li><a href="https://github.com/Harpau/node-red-contrib-msg-queue#readme" target="_blank" rel="noopener">README</a> mit Schnellstart und Beispielen (englisch)</li>
+  </ul>
 </script>
