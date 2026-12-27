@@ -99,6 +99,69 @@ async function exerciseImportedFlows({ red, scenario, waitFor, buildFlows, fn, r
     ]);
   });
 
+  await scenario("an http response node behind the queue reports that the request can no longer be answered", async () => {
+    const flows = buildFlows();
+    flows.push(
+      { id: "late-request", type: "http in", z: tab, name: "", url: "/e2e/late", method: "post", upload: false, swaggerDoc: "", wires: [["late-queue", "early-response"]] },
+      { id: "early-response", type: "http response", z: tab, name: "", statusCode: "", headers: {}, wires: [] },
+      { id: "late-queue", type: "msg-queue", z: tab, wires: [["late-response"]] },
+      { id: "late-control", type: "msg-queue control", z: tab, queue: "late-queue", wires: [] },
+      button("late-release", "late-control", "1", "num"),
+      { id: "late-response", type: "http response", z: tab, name: "", statusCode: "", headers: {}, wires: [] }
+    );
+    await red.deploy(flows);
+    red.forget();
+    const before = red.output.length;
+    await red.post("/e2e/late", { order: 1 });
+    await inject(red, "late-release");
+    await waitFor("the warning of the http response node", () => /\[http response:late-response\] No response object/.test(red.output.slice(before)));
+    assert.deepEqual(red.events("error"), []);
+  });
+
+  await scenario("a flow with many queues and control nodes starts without a listener warning", async () => {
+    const flows = buildFlows();
+    for (let i = 0; i < 12; i++) {
+      flows.push(
+        { id: `many-queue-${i}`, type: "msg-queue", z: tab, wires: [[]] },
+        { id: `many-control-${i}`, type: "msg-queue control", z: tab, queue: `many-queue-${i}`, wires: [] }
+      );
+    }
+    await red.deploy(flows);
+    await red.stop();
+    await red.start();
+    assert.doesNotMatch(red.allOutput, /MaxListenersExceededWarning/);
+  });
+
+  await scenario("a fixed number ignores the content of the message, and a status node receives the numbers", async () => {
+    const flows = buildFlows();
+    flows.push(
+      button("fixed-store", "fixed-queue", "job"),
+      { id: "fixed-queue", type: "msg-queue", z: tab, wires: [["fixed-output"]] },
+      observer("fixed-output", '{t:"fixed", payload:msg.payload}'),
+      { id: "fixed-control", type: "msg-queue control", z: tab, queue: "fixed-queue", countType: "num", count: "2", wires: [] },
+      { id: "fixed-release", z: tab, type: "inject", props: [{ p: "payload" }, { p: "reset", v: "true", vt: "bool" }], payload: "done", payloadType: "str", wires: [["fixed-control"]] },
+      { id: "fixed-status", type: "status", z: tab, scope: ["fixed-queue"], wires: [["observe-fixed-status"]] },
+      observer("observe-fixed-status", '{t:"fixed-status", queued:msg.status.queued, remaining:msg.status.remaining}')
+    );
+    await red.deploy(flows);
+    const numbers = (queued, remaining) =>
+      waitFor(`${queued} queued, ${remaining} remaining`, () => {
+        const last = red.events("fixed-status").at(-1);
+        return last && last.queued === queued && last.remaining === remaining;
+      });
+    red.forget();
+    for (const payload of ["A", "B", "C"]) {
+      await inject(red, "fixed-store", payload);
+    }
+    await numbers(3, 0);
+    await inject(red, "fixed-release");
+    await numbers(1, 0);
+    await inject(red, "fixed-release");
+    await numbers(0, 1);
+    assert.deepEqual(red.events("fixed").map((event) => event.payload), ["A", "B", "C"]);
+    assert.deepEqual(red.events("error"), []);
+  });
+
   await scenario("the installed one-at-a-time example keeps work serial across restart", async () => {
     const file = path.join(red.userDir, "node_modules", pkg, "examples", "02-one-at-a-time.json");
     const example = JSON.parse(fs.readFileSync(file, "utf8"));

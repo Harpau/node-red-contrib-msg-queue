@@ -1,5 +1,7 @@
 "use strict";
 
+const { flowsStarted } = require("../lib/flows-started");
+
 const QUEUE_TYPE = "msg-queue";
 
 /**
@@ -32,11 +34,15 @@ function describe(payload) {
 }
 
 module.exports = function registerMsgQueueControlNode(RED) {
+  const starting = flowsStarted(RED);
+
   function MsgQueueControlNode(config) {
     RED.nodes.createNode(this, config);
     const node = this;
     node.name = config.name;
     node.queue = config.queue;
+    // Flows of earlier versions do not have the setting: the message decides.
+    const fixed = config.countType === "num";
 
     function findQueue() {
       const target = node.queue ? RED.nodes.getNode(node.queue) : null;
@@ -64,19 +70,16 @@ module.exports = function registerMsgQueueControlNode(RED) {
 
     // Checked once all nodes exist, so that a control node whose queue was
     // deleted or disabled is visible in the editor before it is used.
-    let startListener = null;
-    if (RED.events && typeof RED.events.on === "function") {
-      startListener = () => {
-        if (findQueue() === null) {
-          showMissingQueue();
-        } else if (missingShown) {
-          // The queue is back, for example after its flow was enabled again.
-          missingShown = false;
-          showStatus({});
-        }
-      };
-      RED.events.on("flows:started", startListener);
+    function onFlowsStarted() {
+      if (findQueue() === null) {
+        showMissingQueue();
+      } else if (missingShown) {
+        // The queue is back, for example after its flow was enabled again.
+        missingShown = false;
+        showStatus({});
+      }
     }
+    starting.add(onFlowsStarted);
 
     node.on("input", (msg, send, done) => {
       const target = findQueue();
@@ -86,16 +89,24 @@ module.exports = function registerMsgQueueControlNode(RED) {
         return;
       }
       try {
-        if (Object.prototype.hasOwnProperty.call(msg, "reset")) {
-          missingShown = false;
+        missingShown = false;
+        // With a fixed number any message is the command. Its content does
+        // not count, least of all msg.reset: it is typically a processed
+        // message that comes back and knows nothing of the queue.
+        if (!fixed && Object.prototype.hasOwnProperty.call(msg, "reset")) {
           target.resetQueue(done);
           showStatus({ fill: "grey", shape: "dot", text: RED._("msg-queue-control.status.reset") });
           return;
         }
-        missingShown = false;
-        const count = parseCount(msg.payload);
+        const count = parseCount(fixed ? config.count : msg.payload);
         if (count === null) {
-          done(new Error(RED._("msg-queue-control.errors.invalid-payload", { payload: describe(msg.payload) })));
+          done(
+            new Error(
+              fixed
+                ? RED._("msg-queue-control.errors.invalid-count", { count: describe(config.count) })
+                : RED._("msg-queue-control.errors.invalid-payload", { payload: describe(msg.payload) })
+            )
+          );
           return;
         }
         target.setReleaseCount(count, done);
@@ -106,10 +117,7 @@ module.exports = function registerMsgQueueControlNode(RED) {
     });
 
     node.on("close", () => {
-      if (startListener !== null) {
-        RED.events.removeListener("flows:started", startListener);
-        startListener = null;
-      }
+      starting.remove(onFlowsStarted);
     });
   }
 

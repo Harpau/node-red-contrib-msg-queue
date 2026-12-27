@@ -32,7 +32,7 @@
   </p>
   <ul>
     <li>
-      Stored messages are released in order, at most one per event loop turn.
+      Stored messages are released one after the other, the oldest first.
     </li>
     <li>
       If fewer are stored, all of them are sent, and the next messages that
@@ -58,16 +58,11 @@
     the node is not sent a second time.
   </p>
   <p>
-    If an older queue directory could belong to several node IDs, startup
-    reports both paths. Stop Node-RED, back up the directory and establish
-    which queue owns it before moving it to that queue’s new path.
-  </p>
-  <p>
     After a power failure or a crash of the operating system, the changes of
     the last moments may be missing: a message that arrived just before, or
     the note that a message has already been sent, in which case that message
-    is sent again after the restart. On Windows newly created directories or
-    segments can also be lost because their directory entries cannot be flushed separately.
+    is sent again after the restart. On Windows this can also affect a storage
+    file that was created shortly before.
   </p>
 
   <h4>What is stored</h4>
@@ -78,20 +73,38 @@
     Parts that cannot exist outside the running
     process are removed before the message is stored and named in a warning:
     functions and the <code>req</code> and <code>res</code> objects of an HTTP
-    request, for example. Objects of your own classes come back as plain
-    objects. A message that is passed straight through is not stored and is
-    handed on untouched.
+    request, for example. An object that contains nothing else is removed as a
+    whole. Objects of your own classes come back as plain objects. A message
+    that is passed straight through is not stored and is handed on untouched.
+  </p>
+  <p>
+    A stored HTTP request can no longer be answered. Send the response with an
+    <code>http response</code> node before the message enters the queue.
+  </p>
+  <p>
+    Messages are stored without encryption, including any passwords or tokens
+    they contain. Only the account that runs Node-RED can read the files that
+    the queue creates; on Windows the access rights of the parent directory
+    apply.
   </p>
 
   <h4>Status and completion</h4>
   <p>
     The status shows how many messages are stored and how many are still to be
-    released. A <code>complete</code> node fires for a stored message once it
+    released. A <code>status</code> node receives both numbers as
+    <code>msg.status.queued</code> and <code>msg.status.remaining</code>.
+    A <code>complete</code> node fires for a stored message once it
     is safely on disk. If a message cannot be stored, for example because the
     disk is full, the node reports an error that a <code>catch</code> node
-    receives together with the message. If the release state cannot be
-    written, the release pauses. Once storage is available, a new positive
-    release count resumes it.
+    receives together with the message. Stored messages can still be released
+    or discarded on a full disk; new ones are rejected until there is space
+    again. If a release cannot be recorded nevertheless, it pauses; once the
+    storage works again, a new release count resumes it.
+  </p>
+  <p>
+    If a second Node-RED on the same machine uses the same storage, the queue
+    stays closed there and shows <i>storage unavailable</i>. It starts by
+    itself once the first Node-RED has ended.
   </p>
 
   <h4>Deleting the node</h4>
@@ -101,4 +114,10 @@
     disk and a warning names the directory; an empty queue leaves nothing
     behind.
   </p>
+
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://github.com/Harpau/node-red-contrib-msg-queue#readme" target="_blank" rel="noopener">README</a> with a quick start and examples</li>
+    <li><a href="https://github.com/Harpau/node-red-contrib-msg-queue/blob/main/docs/STORAGE.md" target="_blank" rel="noopener">Storage</a>: files, access rights, backup</li>
+  </ul>
 </script>

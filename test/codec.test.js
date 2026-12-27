@@ -171,11 +171,45 @@ test("the request and response objects of an HTTP message are left out", () => {
   const socket = new net.Socket();
   const req = new http.IncomingMessage(socket);
   const res = new http.ServerResponse(req);
-  const msg = { _msgid: "1", payload: { order: 42 }, req, res: { _res: res } };
+  // The "http in" node wraps the response and adds functions to the wrapper.
+  const wrapper = { _res: res, send() {}, status() {} };
+  const msg = { _msgid: "1", payload: { order: 42 }, req, res: wrapper };
   const { msg: out, dropped } = roundTrip(msg);
-  assert.deepEqual(out, { _msgid: "1", payload: { order: 42 }, res: {} });
-  assert.deepEqual(dropped.sort(), ["msg.req", "msg.res._res"]);
+  assert.deepEqual(out, { _msgid: "1", payload: { order: 42 } });
+  assert.deepEqual(dropped, ["msg.req", "msg.res"]);
   socket.destroy();
+});
+
+test("an object is left out as a whole when nothing in it can be stored", () => {
+  const fn = () => {};
+  const helpers = { fn, deeper: { fn } };
+  const { msg: out, dropped } = roundTrip({
+    payload: "p",
+    helpers,
+    alias: helpers,
+    list: [{ fn }, { fn, keep: 1 }],
+    map: new Map([["helpers", { fn }]]),
+    mixed: { helpers: { fn }, keep: 1 },
+    empty: {},
+    unset: { value: undefined },
+  });
+  assert.deepEqual(out, {
+    payload: "p",
+    list: [undefined, { keep: 1 }],
+    map: new Map(),
+    mixed: { keep: 1 },
+    // These objects lost nothing.
+    empty: {},
+    unset: { value: undefined },
+  });
+  assert.equal(Object.hasOwn(out, "alias"), false);
+  assert.deepEqual(dropped, ["msg.helpers", "msg.list[0]", "msg.list[1].fn", "msg.map<value>", "msg.mixed.helpers"]);
+});
+
+test("a message is stored even when none of its properties can be", () => {
+  const { msg: out, dropped } = roundTrip({ callback() {} });
+  assert.deepEqual(out, {});
+  assert.deepEqual(dropped, ["msg.callback"]);
 });
 
 test("the original message is not modified when parts are left out", () => {

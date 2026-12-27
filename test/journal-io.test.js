@@ -128,7 +128,6 @@ test("failed directory or file fsync during rotation preserves the previous segm
   });
   const journal = new Journal(dir, { fs: disk, segmentBytes: 100, syncDelay: 60000 });
   journal.open();
-  t.after(() => journal.close());
   journal.enqueue(Buffer.alloc(80, 1));
   const [original] = segmentFiles(dir);
   const before = fs.readFileSync(original);
@@ -140,6 +139,9 @@ test("failed directory or file fsync during rotation preserves the previous segm
   }
   fail = "";
   assert.equal(journal.enqueue(Buffer.alloc(80, 2)), 2);
+  // Not in t.after: that would run after the hook of tempDir, and Windows
+  // does not delete the lock file of an open queue.
+  journal.close();
 });
 
 test("a truncated middle header reports damage and preserves its neighbors", (t) => {

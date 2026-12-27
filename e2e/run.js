@@ -131,7 +131,7 @@ function buildFlows({ withQueue = true, tabDisabled = false } = {}) {
         "  topic: msg.topic,",
         "  id: msg._msgid,",
         "  hasReq: msg.req !== undefined && typeof msg.req.get === \"function\",",
-        "  hasRes: msg.res !== undefined && msg.res._res !== undefined,",
+        "  hasRes: msg.res !== undefined,",
         "  buffer: Buffer.isBuffer(msg.buffer) ? msg.buffer.toString() : null,",
         "  when: msg.when instanceof Date ? msg.when.getTime() : null,",
         // The function node has its own Map constructor, so instanceof does not apply here.
@@ -248,12 +248,12 @@ class NodeRed {
     this.mark = 0;
   }
 
-  async start() {
+  async start(...options) {
     assert.equal(this.child, null, "Node-RED is already running");
     this.output = "";
     const env = { ...process.env, NO_UPDATE_NOTIFIER: "1" };
     delete env.NODE_RED_HOME;
-    const child = spawn(process.execPath, [this.nodeRed.entry, "--userDir", this.userDir, "--settings", path.join(this.userDir, "settings.js")], {
+    const child = spawn(process.execPath, [this.nodeRed.entry, "--userDir", this.userDir, "--settings", path.join(this.userDir, "settings.js"), ...options], {
       cwd: this.userDir,
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -553,6 +553,43 @@ ${extra}};
     await red.waitForOutputs([19]);
   });
 
+  await scenario("a second Node-RED on the same user directory leaves the queues alone", async () => {
+    red.forget();
+    await red.store(1, 3);
+    await red.expectStatus("3 queued");
+    const otherPort = await freePort();
+    const second = new NodeRed(nodeRedInstall, userDir, otherPort);
+    try {
+      await second.start("--port", String(otherPort));
+      assert.match(second.output, new RegExp(`in use by another process \\(process ID ${red.child.pid}\\)`));
+      assert.doesNotMatch(second.output, /restored from disk/);
+      // Both processes run the same flow and record into the same file.
+      red.forget();
+      await second.store(99);
+      const [error] = await waitFor("the rejected message", () => red.events("error").length > 0 && red.events("error"));
+      assert.match(error.message, /in use by another process/);
+      await red.release(2);
+      await red.waitForOutputs([1, 2]);
+
+      // The second one takes over as soon as the first one is gone, even
+      // if that did not close anything.
+      await red.kill();
+      red.forget();
+      await waitFor("the second Node-RED to open the queue", () => /restored from disk: 1 queued/.test(second.output));
+      await second.release(1);
+      await red.waitForOutputs([3]);
+      await second.stop();
+    } finally {
+      if (second.child !== null) {
+        await second.kill();
+      }
+    }
+    red.forget();
+    await red.start();
+    assert.doesNotMatch(red.output, /in use by another process|unreadable/);
+    await red.expectStatus("0 queued");
+  });
+
   await scenario("an invalid count is rejected and reaches a catch node", async () => {
     red.forget();
     await red.store(20);
@@ -594,7 +631,7 @@ ${extra}};
     await red.post("/e2e/raw", { order: 1 });
     await red.post("/e2e/raw", { order: 2 });
     await red.expectStatus("2 queued");
-    assert.equal((red.output.match(/cannot be stored and were removed before queueing: msg\.req, msg\.res\._res/g) || []).length, 1, "warned once");
+    assert.equal((red.output.match(/cannot be stored and were removed before queueing: msg\.req, msg\.res$/gm) || []).length, 1, "warned once");
     await red.release(3);
     await waitFor("two outputs", () => red.events("out").length === 2);
     for (const entry of red.events("out")) {
@@ -698,6 +735,9 @@ ${extra}};
     await waitFor("the warning", () => /This queue was deleted while it still held 3 message\(s\)/.test(red.output));
     assert.ok(red.output.includes(red.queueDir));
     assert.ok(fs.readdirSync(red.queueDir).some((name) => name.endsWith(".mqj")));
+    const owner = JSON.parse(fs.readFileSync(path.join(red.queueDir, "queue.json"), "utf8"));
+    assert.deepEqual(owner, { id: QUEUE_ID, name: "queue under test", flow: TAB_ID });
+    assert.ok(red.allOutput.includes(`[msg-queue:queue under test] messages are stored in ${red.queueDir}`), "the log named the directory at the start");
 
     // A control node whose queue is gone reports it instead of failing silently.
     red.forget();
@@ -813,7 +853,7 @@ ${extra}};
   await scenario("Node-RED shuts down cleanly and logged no errors", async () => {
     const result = await red.stop();
     assert.equal(result.code, 0);
-    const problems = red.allOutput.split("\n").filter((line) => /\[error\]|uncaught|unhandled/i.test(line));
+    const problems = red.allOutput.split("\n").filter((line) => /\[error\]|uncaught|unhandled|MaxListenersExceeded/i.test(line));
     assert.deepEqual(problems, []);
   });
 });

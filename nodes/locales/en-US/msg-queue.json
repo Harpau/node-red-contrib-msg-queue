@@ -14,16 +14,20 @@
       "unavailable": "storage unavailable"
     },
     "log": {
-      "restored": "restored from disk: __queued__ queued message(s), __remaining__ still to release"
+      "opened": "messages are stored in __directory__",
+      "restored": "restored from disk: __queued__ queued message(s), __remaining__ still to release. Messages are stored in __directory__"
     },
     "warn": {
       "dropped": "These message properties cannot be stored and were removed before queueing: __properties__",
       "recovered-torn": "Node-RED was not shut down cleanly: __bytes__ byte(s) of an unfinished write were discarded from the queue journal",
       "undeletable": "Could not delete the used-up queue file __file__ (__error__). It will be tried again.",
+      "reserve": "The disk with the queue storage __directory__ is full. Stored messages can still be released and discarded, but new ones are rejected until there is space again.",
       "orphaned": "This queue was deleted while it still held __queued__ message(s). They are kept in __directory__. Delete that directory to discard them."
     },
     "errors": {
       "ambiguous-directory": "The old queue directory __legacy__ could belong to several node IDs. Stop Node-RED, back up the directory and identify its owner. Then move the whole directory to that queue's new path. For this node the path is __directory__. Preserve and check any existing destination data separately.",
+      "stopping": "The msg queue node is being stopped and no longer accepts messages or commands",
+      "in-use": "The queue storage in __directory__ is in use by another process (process ID __pid__), probably a second Node-RED. Two of them must not share a queue. This node starts by itself once the other process has ended.",
       "unavailable": "The queue storage in __directory__ cannot be used: __error__",
       "storage": "Writing to the queue storage in __directory__ failed: __error__",
       "not-storable": "The message cannot be stored: __error__",

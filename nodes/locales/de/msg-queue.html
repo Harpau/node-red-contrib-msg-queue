@@ -33,8 +33,8 @@
   </p>
   <ul>
     <li>
-      Gespeicherte Nachrichten werden in ihrer Reihenfolge ausgegeben,
-      höchstens eine pro Durchlauf der Ereignisschleife.
+      Gespeicherte Nachrichten werden eine nach der anderen ausgegeben, die
+      älteste zuerst.
     </li>
     <li>
       Sind weniger gespeichert, werden alle gesendet, und die nächsten
@@ -64,19 +64,12 @@
     gesendet.
   </p>
   <p>
-    Könnte ein älteres Queue-Verzeichnis zu mehreren Node-IDs gehören,
-    meldet der Node beim Start beide Pfade. Node-RED anhalten, das Verzeichnis
-    sichern und die Eigentümerschaft klären, bevor es zum neuen Pfad der
-    zugehörigen Queue verschoben wird.
-  </p>
-  <p>
     Nach einem Stromausfall oder einem Absturz des Betriebssystems können die
     Änderungen der letzten Augenblicke fehlen: eine unmittelbar zuvor
     eingetroffene Nachricht oder der Vermerk, dass eine Nachricht bereits
     gesendet wurde. Im zweiten Fall wird diese Nachricht nach dem Neustart
-    erneut gesendet. Unter Windows können auch neu angelegte Verzeichnisse
-    oder Segmente verloren gehen, weil sich ihre Verzeichniseinträge nicht
-    separat auf den Datenträger schreiben lassen.
+    erneut gesendet. Unter Windows kann das auch eine kurz zuvor angelegte
+    Speicherdatei betreffen.
   </p>
 
   <h4>Was gespeichert wird</h4>
@@ -87,22 +80,44 @@
     <code>syscall</code> erhalten. Teile, die außerhalb
     des laufenden Prozesses nicht existieren können, werden vor dem Speichern
     entfernt und in einer Warnung genannt, zum Beispiel Funktionen sowie die
-    Objekte <code>req</code> und <code>res</code> einer HTTP-Anfrage. Objekte
+    Objekte <code>req</code> und <code>res</code> einer HTTP-Anfrage. Ein
+    Objekt, das nichts anderes enthält, wird als Ganzes entfernt. Objekte
     eigener Klassen kommen als einfache Objekte zurück. Eine direkt
     durchgeleitete Nachricht wird nicht gespeichert und unverändert
     weitergegeben.
+  </p>
+  <p>
+    Eine gespeicherte HTTP-Anfrage lässt sich nicht mehr beantworten. Die
+    Antwort mit einem Node <code>http response</code> senden, bevor die
+    Nachricht in die Queue gelangt.
+  </p>
+  <p>
+    Nachrichten werden unverschlüsselt gespeichert, einschließlich darin
+    enthaltener Passwörter und Tokens. Nur das Benutzerkonto, unter dem
+    Node-RED läuft, kann die von der Queue angelegten Dateien lesen; unter
+    Windows gelten die Zugriffsrechte des übergeordneten Verzeichnisses.
   </p>
 
   <h4>Status und Abschluss</h4>
   <p>
     Der Status zeigt, wie viele Nachrichten gespeichert sind und wie viele noch
-    ausgegeben werden. Ein Node <code>complete</code> löst für eine
+    ausgegeben werden. Ein Node <code>status</code> erhält beide Zahlen als
+    <code>msg.status.queued</code> und <code>msg.status.remaining</code>. Ein
+    Node <code>complete</code> löst für eine
     gespeicherte Nachricht aus, sobald sie sicher auf dem Datenträger liegt.
     Lässt sich eine Nachricht nicht speichern, etwa weil der Datenträger voll
     ist, meldet der Node einen Fehler, den ein Node <code>catch</code> zusammen
-    mit der Nachricht erhält. Lässt sich der Ausgabezustand nicht schreiben,
-    pausiert die Ausgabe. Sobald der Speicher wieder funktioniert, setzt ein
-    neuer positiver Ausgabebefehl sie fort.
+    mit der Nachricht erhält. Gespeicherte Nachrichten lassen sich auch auf
+    einem vollen Datenträger noch ausgeben oder verwerfen; neue werden
+    abgelehnt, bis wieder Platz frei ist. Lässt sich eine Ausgabe trotzdem
+    nicht vermerken, pausiert sie; sobald der Speicher wieder funktioniert,
+    setzt eine neue Anzahl sie fort.
+  </p>
+  <p>
+    Verwendet ein zweites Node-RED auf demselben Rechner denselben Speicher,
+    bleibt die Queue dort geschlossen und zeigt <i>Speicher nicht
+    verfügbar</i>. Sie startet von selbst, sobald das erste Node-RED beendet
+    ist.
   </p>
 
   <h4>Löschen des Nodes</h4>
@@ -112,4 +127,10 @@
     Nachrichten gespeichert sind, bleiben sie auf dem Datenträger, und eine
     Warnung nennt das Verzeichnis. Eine leere Queue hinterlässt nichts.
   </p>
+
+  <h3>Referenzen</h3>
+  <ul>
+    <li><a href="https://github.com/Harpau/node-red-contrib-msg-queue#readme" target="_blank" rel="noopener">README</a> mit Schnellstart und Beispielen (englisch)</li>
+    <li><a href="https://github.com/Harpau/node-red-contrib-msg-queue/blob/main/docs/STORAGE.md" target="_blank" rel="noopener">Speicher</a>: Dateien, Zugriffsrechte, Sicherung (englisch)</li>
+  </ul>
 </script>

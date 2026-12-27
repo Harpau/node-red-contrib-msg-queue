@@ -15,9 +15,15 @@
     <dt class="optional">reset <span class="property-type">any</span></dt>
     <dd>
       If the message has this property, the queue discards all stored messages
-      and stops releasing. <code>payload</code> is ignored in that case.
+      and stops releasing. The value does not matter: <code>false</code> empties
+      the queue as well. <code>payload</code> is ignored in that case.
     </dd>
   </dl>
+  <p>
+    With a <b>fixed number</b> in the node's settings, every message releases
+    this number, and its content does not matter. <code>payload</code> and
+    <code>reset</code> are both ignored then.
+  </p>
 
   <h3>Details</h3>
   <p>
@@ -39,4 +45,24 @@
     keep a queue open for a long time, send a large number.
   </p>
   <p>The node has no output. Its status shows the last command.</p>
+
+  <h4>Feedback loops</h4>
+  <p>
+    To work through messages one at a time, set the fixed number 1 and wire the
+    end of the processing to this node: each processed message requests the
+    next one. Without a fixed number, a processed message that happens to have
+    the property <code>reset</code> would empty the queue.
+  </p>
+  <p>
+    Numbers are not added up. If several workers share a queue and each
+    requests its next message with <code>1</code>, two requests count as one
+    when the second arrives before the first has been used, for example while
+    the queue is empty. Use one worker per queue, or send the number of idle
+    workers.
+  </p>
+
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://github.com/Harpau/node-red-contrib-msg-queue#readme" target="_blank" rel="noopener">README</a> with a quick start and examples</li>
+  </ul>
 </script>

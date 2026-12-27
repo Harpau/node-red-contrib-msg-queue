@@ -32,6 +32,21 @@
     // covers everything that happens in the same turn (delete, undo, import).
     let pending = null;
 
+    // The number the node sends when it does not follow msg.payload. The
+    // same rule as in the node itself; Node-RED replaces ${NAME} with the
+    // value of an environment variable before the node sees it.
+    function isCount(value) {
+      return (/^\d+$/.test(value) && Number.isSafeInteger(Number(value))) || /^\$\{[^}]+\}$/.test(value);
+    }
+
+    // The node whose dialog is open. Until it is saved, the dialog knows the
+    // chosen type and the node still has the previous one.
+    let editing = null;
+
+    function stopEditing() {
+      editing = null;
+    }
+
     function revalidateControls() {
       pending = null;
       let found = false;
@@ -77,6 +92,14 @@
             return canAddress(this, RED.nodes.node(id));
           },
         },
+        count: {
+          value: "",
+          validate: function (value) {
+            const type = this === editing ? $("#node-input-countType").val() : this.countType;
+            return type !== "num" || isCount(value);
+          },
+        },
+        countType: { value: "payload" },
       },
       inputs: 1,
       outputs: 0,
@@ -88,10 +111,14 @@
           return this.name;
         }
         const target = this.queue ? RED.nodes.node(this.queue) : null;
-        if (canAddress(this, target) && target.name) {
-          return this._("msg-queue-control.label.control-of", { name: target.name });
+        const name = canAddress(this, target) ? target.name : "";
+        if (this.countType === "num") {
+          // No other node of the flow shows this number.
+          return name
+            ? this._("msg-queue-control.label.release-of", { count: this.count, name: name })
+            : this._("msg-queue-control.label.release", { count: this.count });
         }
-        return "msg queue control";
+        return name ? this._("msg-queue-control.label.control-of", { name: name }) : "msg queue control";
       },
       labelStyle: function () {
         return this.name ? "node_label_italic" : "";
@@ -105,6 +132,7 @@
       onpaletteremove: stopWatching,
       oneditprepare: function () {
         const node = this;
+        editing = node;
         // The select deliberately does not use the id "node-input-queue":
         // the editor would treat it as a config node selector when the
         // dialog is saved. The value is stored in oneditsave instead.
@@ -125,10 +153,29 @@
         }
         select.val(current);
         $("#node-input-msg-queue-none").toggle(queues.length === 0);
+
+        $("#node-input-count")
+          .typedInput({
+            default: "payload",
+            typeField: $("#node-input-countType"),
+            types: [
+              { value: "payload", label: "msg.payload", hasValue: false },
+              { value: "num", label: node._("msg-queue-control.label.fixed"), icon: "red/images/typedInput/09.svg", validate: isCount },
+            ],
+          })
+          .on("change", function () {
+            const fixed = $("#node-input-count").typedInput("type") === "num";
+            $("#node-input-msg-queue-tip-payload").toggle(!fixed);
+            $("#node-input-msg-queue-tip-fixed").toggle(fixed);
+          })
+          .trigger("change");
       },
       oneditsave: function () {
+        stopEditing();
         this.queue = $("#node-input-msg-queue-target").val() || "";
       },
+      oneditcancel: stopEditing,
+      oneditdelete: stopEditing,
     });
   })();
 </script>
@@ -143,5 +190,11 @@
     <select id="node-input-msg-queue-target" style="width: 70%;"></select>
   </div>
   <div class="form-tips" id="node-input-msg-queue-none" style="display: none;" data-i18n="msg-queue-control.label.none"></div>
-  <div class="form-tips" data-i18n="[html]msg-queue-control.tip"></div>
+  <div class="form-row">
+    <label for="node-input-count"><i class="fa fa-sort-numeric-asc"></i> <span data-i18n="msg-queue-control.label.count"></span></label>
+    <input type="text" id="node-input-count" style="width: 70%;">
+    <input type="hidden" id="node-input-countType">
+  </div>
+  <div class="form-tips" id="node-input-msg-queue-tip-payload" data-i18n="[html]msg-queue-control.tip"></div>
+  <div class="form-tips" id="node-input-msg-queue-tip-fixed" style="display: none;" data-i18n="[html]msg-queue-control.tip-fixed"></div>
 </script>

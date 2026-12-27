@@ -348,6 +348,28 @@ test("control nodes are checked again when a queue is removed, restored, moved o
   }
 });
 
+test("the editor accepts a fixed number only if the queue does", () => {
+  const { parseCount } = require("../nodes/msg-queue-control");
+  const editor = loadEditor([]);
+  const definition = editor.definitions["msg-queue control"];
+  const { count, countType } = definition.defaults;
+  assert.equal(countType.value, "payload", "a new control node follows msg.payload");
+  const valid = (node, value) => count.validate.call(node, value);
+  const values = ["0", "1", "008", "9007199254740991", "9007199254740992", "", "-1", "1.5", "1e3", " 1", "1\n", "abc", undefined];
+  for (const value of values) {
+    assert.equal(valid({ countType: "num" }, value), typeof value === "string" && parseCount(value) !== null, `number ${JSON.stringify(value)}`);
+    // Nodes of earlier versions have neither property.
+    assert.equal(valid({}, value), true, `payload ${JSON.stringify(value)}`);
+    assert.equal(valid({ countType: "payload" }, value), true);
+  }
+  assert.equal(valid({ countType: "num" }, "${COUNT}"), true, "Node-RED puts in the environment variable");
+
+  const label = (node) => definition.label.call({ z: "tab1", queue: "q", _: (key, values) => `${key} ${JSON.stringify(values)}`, ...node });
+  assert.equal(label({ countType: "num", count: "3" }), 'msg-queue-control.label.release {"count":"3"}');
+  assert.equal(label({ countType: "num", count: "3", name: "next" }), "next");
+  assert.equal(label({ countType: "payload", count: "3" }), "msg queue control");
+});
+
 test("the dialog of a queue lists only the control nodes that can reach it", () => {
   const onTab = { id: "onTab", type: "msg-queue", z: "tab1", name: "on a tab" };
   const inner = { id: "inner", type: "msg-queue", z: "subflow1", name: "in a subflow" };
@@ -447,6 +469,9 @@ test("status texts and log messages contain the values the node passes", () => {
   assert.deepEqual(placeholders(catalog.status.passing), ["__remaining__"]);
   assert.deepEqual(placeholders(catalog.warn.orphaned), ["__directory__", "__queued__"]);
   assert.deepEqual(placeholders(catalog.warn.dropped), ["__properties__"]);
+  assert.deepEqual(placeholders(catalog.log.opened), ["__directory__"]);
+  assert.deepEqual(placeholders(catalog.log.restored), ["__directory__", "__queued__", "__remaining__"]);
+  assert.deepEqual(placeholders(catalog.errors["in-use"]), ["__directory__", "__pid__"]);
 });
 
 test("the example flows are valid and use only core nodes and the nodes of this package", () => {
@@ -490,6 +515,11 @@ test("the README documents the nodes, the guarantees and the limits", () => {
     "msgQueueDir",
     "msg.reset",
     "power failure",
+    "without encryption",
+    "can no longer be answered",
+    "msg.status.queued",
+    "msg.status.remaining",
+    "queue.json",
     `Node.js \`${pkg.engines.node}\``,
     `Node-RED \`${pkg.engines["node-red"]}\``,
   ]) {
@@ -500,18 +530,47 @@ test("the README documents the nodes, the guarantees and the limits", () => {
   }
 });
 
-test("the README command prints the directory name a queue really uses", () => {
+test("links in the README and the help texts lead to files of this repository", () => {
+  const repository = "github.com/Harpau/node-red-contrib-msg-queue";
+  const texts = { "README.md": read("README.md") };
+  for (const file of Object.values(nodes)) {
+    for (const language of LANGUAGES) {
+      const name = path.join("nodes", "locales", language, `${path.basename(file, ".js")}.html`);
+      texts[name] = read(name);
+      assert.ok(texts[name].includes(`https://${repository}#readme`), `${name} links to the README`);
+    }
+  }
+  let files = 0;
+  for (const [name, text] of Object.entries(texts)) {
+    const targets = Array.from(text.matchAll(/\]\(([^)\s]+)\)|(?:href|src)="([^"]+)"/g), (match) => match[1] || match[2]);
+    for (const target of targets) {
+      // npm and the Flow Library show the README without the repository, and
+      // docs is not part of the package: relative links would lead nowhere.
+      assert.match(target, /^https:\/\//, `${name}: ${target} is absolute`);
+      const match = /^https:\/\/(?:github\.com\/Harpau\/node-red-contrib-msg-queue\/blob|raw\.githubusercontent\.com\/Harpau\/node-red-contrib-msg-queue)\/main\/([^#?]+)$/.exec(target);
+      if (match) {
+        files += 1;
+        assert.ok(fs.existsSync(path.join(ROOT, match[1])), `${name}: ${match[1]} exists`);
+      } else {
+        assert.match(target, /^https:\/\/github\.com\/Harpau\/node-red-contrib-msg-queue(#readme|\/issues)$/, `${name}: ${target}`);
+      }
+    }
+  }
+  assert.ok(files >= 4);
+});
+
+test("the documented command prints the directory name a queue really uses", () => {
   const { queueDirectory } = require("../lib/queue-directory");
-  const readme = read("README.md");
-  const shown = /```bash\r?\n(node -p "[^"\r\n]+" (\S+))\r?\n```\r?\n\r?\n```text\r?\n(~[0-9a-f]{64})\r?\n```/.exec(readme);
-  assert.ok(shown, "the README shows the command and its output");
+  const storage = read("docs", "STORAGE.md");
+  const shown = /```bash\r?\n(node -p "[^"\r\n]+" (\S+))\r?\n```\r?\n\r?\n```text\r?\n(~[0-9a-f]{64})\r?\n```/.exec(storage);
+  assert.ok(shown, "docs/STORAGE.md shows the command and its output");
   const [, command, id, name] = shown;
   assert.equal(name, path.basename(queueDirectory({ userDir: ROOT }, id)));
   // Run as written, in the default shell of the platform, with this Node.js.
   const printed = execSync(command.replace(/^node /, `"${process.execPath}" `), { encoding: "utf8" }).trim();
   assert.equal(printed, name);
 
-  // The same rule for a queue inside a subflow instance, as the README says.
+  // The same rule for a queue inside a subflow instance, as the document says.
   const inSubflow = "5f3c1a9be21d48a7-a1b2c3d4e5f60718";
   const hash = createHash("sha256").update(inSubflow, "utf16le").digest("hex");
   assert.equal(path.basename(queueDirectory({ userDir: ROOT }, inSubflow)), `~${hash}`);

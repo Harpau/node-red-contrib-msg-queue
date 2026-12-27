@@ -5,9 +5,14 @@
       "select": "Select a msg queue node",
       "missing": "invalid queue target (__id__)",
       "none": "There is no msg queue node to select yet. Add one to a flow first.",
-      "control-of": "control: __name__"
+      "control-of": "control: __name__",
+      "count": "Number",
+      "fixed": "fixed number",
+      "release": "release __count__",
+      "release-of": "release __count__: __name__"
     },
-    "tip": "<code>msg.payload</code> = number of messages the queue releases. A new number replaces the previous one, <code>0</code> stops the release. A message with <code>msg.reset</code> empties the queue.",
+    "tip": "<code>msg.payload</code> = number of messages the queue releases. A new number replaces the previous one, <code>0</code> stops the release. A message with <code>msg.reset</code>, whatever its value, empties the queue.",
+    "tip-fixed": "Every message makes the queue release this number of messages, which replaces the previous number. The content of the message does not matter, not even <code>msg.reset</code>.",
     "status": {
       "no-queue": "queue not found",
       "count": "release __count__",
@@ -15,7 +20,8 @@
     },
     "errors": {
       "no-queue": "The selected msg queue node does not exist or is disabled",
-      "invalid-payload": "msg.payload must be a whole number of 0 or more, but is __payload__"
+      "invalid-payload": "msg.payload must be a whole number of 0 or more, but is __payload__",
+      "invalid-count": "The fixed number in the node's settings must be a whole number of 0 or more, but is __count__"
     }
   }
 }

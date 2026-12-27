@@ -2,8 +2,14 @@
 
 ## Einstieg fuer neue Chats
 
-- README.md beschreibt das oeffentliche Verhalten und die Zusagen an Nutzer;
-  diese Datei beschreibt Aufbau, Invarianten und Arbeitsregeln.
+- README.md beschreibt das oeffentliche Verhalten und die Zusagen an Nutzer,
+  [docs/STORAGE.md](docs/STORAGE.md) die Einzelheiten des Speichers; diese
+  Datei beschreibt Aufbau, Invarianten und Arbeitsregeln.
+- Die README erscheint auch auf npm und in der Flow Library. Beide zeigen sie
+  ohne das Repository, und `docs` gehoert nicht zum Paket: Links und Bilder
+  brauchen absolute Adressen; ein Test prueft das. Das Bild
+  `docs/images/basics.png` zeigt den Anfang des Beispiels `01-basics` und wird
+  vom Branch `main` geladen.
 - [docs/ABNAHME-0.1.0.md](docs/ABNAHME-0.1.0.md) haelt die Abnahme von 0.1.0
   fest: die 15 Befunde der Revision mit Korrektur und Testnachweis, die
   Release-Pruefungen und das gepruefte Archiv.
@@ -58,6 +64,11 @@ eine gezaehlte Anzahl Nachrichten auf Anforderung ausgibt.
   ungueltig.
 - `msg.reset` (Eigenschaft vorhanden, Wert egal) leert die Queue und setzt die
   Anzahl auf 0; `msg.payload` wird dann ignoriert.
+- Mit einer festen Anzahl in den Einstellungen (`countType: "num"`, `count`)
+  ist jede Nachricht der Befehl; ihr Inhalt zaehlt nicht, auch `msg.reset`
+  nicht. Der Zweck sind Rueckkopplungen, in denen eine verarbeitete Nachricht
+  zufaellig `reset` tragen kann. Fehlt `countType` (Flows bis 0.1.1), gilt
+  `msg.payload`.
 - Eine ungueltige Eingabe, ein fehlendes Ziel und ein abgewiesener
   Schreibzugriff sind Fehler ueber `done(err)` (fuer `catch`-Nodes) und lassen
   die Queue unveraendert.
@@ -75,16 +86,24 @@ Diese Semantik ist mit dem Benutzer abgestimmt. Nicht ohne Auftrag aendern.
   Ausgabe-Anzahl an den geschriebenen State-Datensatz.
 - `lib/codec.js`: Bereinigung und Serialisierung der Nachrichten (V8-Format,
   Codec 1 und 2).
+- `lib/lock.js`: Sperre eines Queue-Verzeichnisses gegen einen zweiten
+  Prozess.
 - `lib/queue-directory.js`: Verzeichnisname einer Queue und Umgang mit
   Verzeichnissen nach dem frueheren Namensschema.
+- `lib/flows-started.js`: ein gemeinsamer Listener je Node-Typ fuer
+  `flows:started`. `RED.events` gehoert der ganzen Laufzeit und behaelt das
+  Node.js-Limit von zehn Listenern je Ereignis; ein Listener je Node loest ab
+  dem elften eine Warnung aus.
 - `lib/crc32.js`: CRC-32, nutzt `zlib.crc32`, wo vorhanden.
 - `nodes/*.html`, `nodes/locales/{en-US,de}`: Editor, Hilfetexte, Texte.
 - `test/*.test.js`: Unit-Tests ohne Node-RED. `journal-io` injiziert
   fsync-Fehler an Dateien und Verzeichnissen ueber eine Dateisystem-Attrappe
   und prueft Wiederherstellung und Formatversionen, `identity` prueft
   Verzeichnisse und Lebenszyklus, `upgrade` den Lesepfad fuer Format 1 und
-  eine Nachricht, die groesser ist als ein Segment. `test/support.js`
-  enthaelt die Laufzeit-Attrappe.
+  eine Nachricht, die groesser ist als ein Segment, `lock` die Sperre gegen
+  einen echten zweiten Prozess, `disk-full` den vollen Datentraeger.
+  `test/support.js` enthaelt die Laufzeit-Attrappe und `smallDisk`, einen
+  Datentraeger mit begrenzter Groesse.
 - `e2e/run.js`: End-to-End-Test gegen ein echtes Node-RED.
   `e2e/regressions.js`: Szenarien zu Befunden der Revision (importierte Flows
   mit aehnlichen IDs, Function-Node, Beispiel-Flow).
@@ -92,8 +111,8 @@ Diese Semantik ist mit dem Benutzer abgestimmt. Nicht ohne Auftrag aendern.
 
 ## Invarianten des Speichers
 
-Diese Punkte tragen die Zusagen aus der README. Aenderungen daran brauchen
-einen Test, der den Fehlerfall zeigt.
+Diese Punkte tragen die Zusagen aus README und docs/STORAGE.md. Aenderungen
+daran brauchen einen Test, der den Fehlerfall zeigt.
 
 - Jede Aenderung wird als Datensatz angehaengt und synchron an das
   Betriebssystem uebergeben (`writevSync`), bevor der Node weiterarbeitet.
@@ -116,8 +135,13 @@ einen Test, der den Fehlerfall zeigt.
 - Neue Verzeichnisse und der Name einer neuen Segmentdatei werden auf POSIX
   per fsync des Verzeichnisses gesichert, der Name eines Segments, bevor sein
   erster Datensatz geschrieben wird. Fehler dabei werden gemeldet, nicht
-  uebergangen. Unter Windows bietet Node.js dafuer keinen Weg; die README
-  nennt die Folge.
+  uebergangen. Unter Windows bietet Node.js dafuer keinen Weg;
+  docs/STORAGE.md nennt die Folge.
+- Nachrichten koennen vertrauliche Daten enthalten. Neue Verzeichnisse
+  entstehen mit Modus 700, Segmentdateien und `undecodable-*.bin` mit 600. Die
+  Rechte vorhandener Verzeichnisse und Dateien aendert der Node nicht, damit
+  Vorgaben eines Administrators erhalten bleiben; Queues aus 0.1.1 und
+  frueher behalten deshalb ihre alten Rechte (README nennt den Befehl).
 - Jede Segmentdatei beginnt mit einem State-Datensatz. Aeltere Segmente werden
   erst geloescht, wenn der State, der ihre Nachrichten als ausgegeben vermerkt,
   per fsync gesichert ist.
@@ -125,6 +149,26 @@ einen Test, der den Fehlerfall zeigt.
   nicht sicher entfernen, sperrt sich das Journal bis zum erneuten Oeffnen der
   Queue (`_blockedError`): Spaetere Eintraege im alten Segment koennten nach
   einem Neustart sonst verdeckt sein.
+- Ein voller Datentraeger darf Ausgabe und Reset nicht verhindern. Jeder
+  Schreibzugriff, der die Queue leert, laeuft ueber `_withReserve`: Bei ENOSPC
+  oder EDQUOT wird eine Reservedatei (`reserve-1`, `reserve-2`) an Ort und
+  Stelle ueberschrieben und zum naechsten Segment umbenannt; ist sie voll,
+  folgt die andere, und die erste kehrt in die Reserve zurueck. Die Reserve
+  nie loeschen, um Platz zu schaffen: Den nimmt sich sofort das Programm, das
+  den Datentraeger fuellt. Ein solches Segment (`reserved`) enthaelt nur
+  State-Datensaetze und endet mit Nullen. `enqueue` vervollstaendigt zuerst
+  die Reserve und weist die Nachricht ab, wenn das nicht geht. `disk-full`
+  prueft das auch auf einem Datentraeger, auf dem nie etwas frei wird
+  (`greedy`).
+- Eine Sperre darf eine Queue nie faelschlich geschlossen halten, auch nicht
+  nach `kill -9`, Stromausfall oder in einem Container mit immer gleicher
+  Prozess-ID. `lib/lock.js` verlaesst sich deshalb nur auf Angaben des
+  Betriebssystems: exklusives Oeffnen auf macOS, BSD und Windows; auf Linux
+  Prozess-ID, Boot-ID und Startzeit aus `/proc` sowie die Inode der
+  Sperrdatei. Alle anderen Fehler beim Sperren fuehren zum Betrieb ohne Sperre.
+  Ist die Queue belegt, versucht es der Node alle fuenf Sekunden erneut.
+- Zum Lesen einer Queue genuegen die `.mqj`-Dateien. `lock`, `queue.json` und
+  die Reserve sind Hilfsdateien; Fehler bei ihnen halten die Queue nicht auf.
 - Sequenznummern steigen ueber die gesamte Lebensdauer einer Queue und werden
   nie wiederverwendet (`next` im State-Datensatz).
 - Jeder Datensatz hat eine CRC-32. Ein unvollstaendiger Datensatz am Ende der
@@ -144,7 +188,9 @@ einen Test, der den Fehlerfall zeigt.
   Schnellpfad. Gewoehnliche Objekte werden an ihren eigenen aufzaehlbaren
   Schluesseln kopiert, nicht am Prototyp erkannt: Objekte aus dem
   JavaScript-Kontext eines Function-Nodes haben einen anderen
-  `Object.prototype`. Codec 1 ist ein V8-Wert, Codec 2 fuehrt zusaetzlich die
+  `Object.prototype`. Ein Objekt, dessen Inhalt vollstaendig entfernt wurde,
+  entfaellt als Ganzes, damit etwa `msg.res` nicht als leeres Objekt
+  zurueckkommt; die Nachricht selbst, Arrays, Maps und Sets bleiben. Codec 1 ist ein V8-Wert, Codec 2 fuehrt zusaetzlich die
   eigenen Felder von Error-Objekten im selben Objektgraphen.
 - Gelesene Nutzdaten werden kopiert: `v8.deserialize` liefert Buffer, die auf
   den Eingabepuffer zeigen.
@@ -153,15 +199,15 @@ einen Test, der den Fehlerfall zeigt.
   vergroessert die Zahl der Nachrichten, die bei einem Absturz unterwegs
   verloren gehen koennen.
 - Der Verzeichnisname einer Queue ist `~` gefolgt vom SHA-256 ueber die
-  Node-ID in UTF-16LE (`queueDirectory`). Die README nennt die Regel mit einem
-  Beispiel; ein Test haelt beides zusammen.
+  Node-ID in UTF-16LE (`queueDirectory`). docs/STORAGE.md nennt die Regel mit
+  einem Beispiel; ein Test haelt beides zusammen.
 - Ein Verzeichnis nach dem Schema von `ebf679f` (bereinigte Node-ID) wird nur
   weiterverwendet, wenn sein Name die ID eindeutig bestimmt. Bei `_` im Namen,
   auf einem Dateisystem ohne Unterscheidung von Gross- und Kleinschreibung
   (dort bei fast jeder ID), bei einem Alias mit Punkt am Ende oder wenn altes
   und neues Verzeichnis nebeneinander bestehen, oeffnet der Node nichts,
   meldet beide Pfade und bleibt ohne Speicher. Die Pruefung liest nur. Die
-  manuelle Zuordnung steht in der README.
+  manuelle Zuordnung steht in docs/STORAGE.md.
 - Die Journaldateien einer Queue werden nur entfernt, wenn der Node aus der
   Flow-Konfiguration geloescht wurde und keine Nachricht mehr gespeichert ist;
   eine offene Ausgabe-Anzahl haelt sie dann nicht. Enthaelt die geloeschte
@@ -190,6 +236,11 @@ einen Test, der den Fehlerfall zeigt.
   laesst sie neu zeichnen. So folgen Marker, Label und Deploy-Rueckfrage
   sofort, wenn eine Queue geloescht, wiederhergestellt, importiert,
   umbenannt oder in einen Subflow verschoben wird.
+- Waehrend der Dialog eines Steuerungs-Nodes offen ist, kennt nur das Feld
+  `node-input-countType` die gewaehlte Art der Anzahl. Die `validate`-Funktion
+  von `count` fragt es deshalb fuer genau diesen Node (`editing`) und sonst die
+  gespeicherte Eigenschaft: `onpaletteadd` prueft auch dann alle
+  Steuerungs-Nodes, wenn ein Dialog offen ist.
 - Die Liste "Steuerung" im Dialog des Queue-Nodes fragt die
   `validate`-Funktion des Steuerungs-Typs und nennt nur Steuerungs-Nodes, die
   die Queue erreichen. Die Regel `canAddress` steht damit an einer Stelle.
@@ -228,7 +279,12 @@ npm run pack:check
 - Die CI (`.github/workflows/ci.yml`) fuehrt die Unit-Tests auf Node.js
   22.0.0, 22, 24 und 26 unter Linux sowie auf Windows und macOS aus, und den
   End-to-End-Test mit Node-RED 4.0.0, 4.x und der neuesten Version. Unter
-  Windows werden die vier Tests zum fsync von Verzeichnissen uebersprungen.
+  Windows werden neun Tests uebersprungen: fuenf zum fsync von Verzeichnissen,
+  zwei zu Zugriffsrechten, einer zur Kopie einer laufenden Queue und einer zum
+  Warten bei einem frueheren Verzeichnisnamen.
+- Ein Test schliesst seine Queue, bevor `tempDir` das Verzeichnis entfernt:
+  Windows loescht die Sperrdatei einer offenen Queue nicht. `t.after` laeuft in
+  der Reihenfolge der Anmeldung, also erst nach dem Aufraeumen von `tempDir`.
 - Ein echter fsync dauert auf macOS etwa 20 ms. Tests, die eine Queue oft
   oeffnen, verwenden deshalb `fastFs` aus `test/support.js`. Abstuerze werden
   durch Kopieren oder Abschneiden der Dateien simuliert, nicht durch
