@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-27)
 
 - A control node can send a fixed number from its settings instead of
   `msg.payload`. Every message is then the command, and its content, including
