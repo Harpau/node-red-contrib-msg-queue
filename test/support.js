@@ -6,7 +6,9 @@ const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const zlib = require("node:zlib");
 
+const { crc32js } = require("../lib/crc32");
 const registerMsgQueueNode = require("../nodes/msg-queue");
 const registerMsgQueueControlNode = require("../nodes/msg-queue-control");
 
@@ -35,6 +37,27 @@ const fastFs = {
     setImmediate(callback, null);
   },
 };
+
+const TYPE_MESSAGE = 1;
+const TYPE_STATE = 2;
+const referenceCrc = typeof zlib.crc32 === "function" ? zlib.crc32 : crc32js;
+
+// An encoder written from the format description, independent of the one in
+// lib/journal.js.
+function record(type, seq, payload, codec = 0) {
+  const header = Buffer.alloc(24);
+  Buffer.from([0xab, 0x4d, 0x51, 0x0a]).copy(header, 0);
+  header[4] = type;
+  header[5] = codec;
+  header.writeBigUInt64LE(BigInt(seq), 8);
+  header.writeUInt32LE(payload.length, 16);
+  header.writeUInt32LE(referenceCrc(Buffer.concat([header.subarray(4, 20), payload])), 20);
+  return Buffer.concat([header, payload]);
+}
+
+function stateRecord(head, next, remaining) {
+  return record(TYPE_STATE, next, Buffer.from(JSON.stringify({ head, next, remaining })));
+}
 
 function tick() {
   return new Promise((resolve) => {
@@ -262,4 +285,20 @@ function payloads(messages) {
   return messages.map((msg) => msg.payload);
 }
 
-module.exports = { tempDir, tick, ticks, quiet, fastFs, smallDisk, copyRunning, segmentFiles, createRuntime, lastStatus, payloads };
+module.exports = {
+  TYPE_MESSAGE,
+  TYPE_STATE,
+  copyRunning,
+  createRuntime,
+  fastFs,
+  lastStatus,
+  payloads,
+  quiet,
+  record,
+  segmentFiles,
+  smallDisk,
+  stateRecord,
+  tempDir,
+  tick,
+  ticks,
+};

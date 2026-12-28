@@ -109,7 +109,10 @@ others itself.
 - **Power failure during a write**: every record has a checksum. A record that
   was only partly written is discarded on the next start, with a warning.
 - **Damaged file**: the node logs an error, skips the unreadable messages and
-  keeps the rest.
+  keeps the rest. A message cannot use this to smuggle something in: bytes in a
+  message that look like the beginning of a stored record are masked before
+  they are written. Messages stored by version 0.2.0 and earlier do not have
+  this protection.
 - **A message that Node.js cannot restore** is skipped with an error, and its
   raw data is saved as `undecodable-<number>.bin` in the queue directory. The
   file is not deleted automatically.
@@ -141,11 +144,27 @@ not needed to restore a queue. To move all queues, copy the directory
 `msg-queue` to its new place and set `msgQueueDir`. The queues find their
 messages again as long as the node IDs stay the same.
 
+## Going back to an earlier version
+
+The files name the version of their format, and an earlier release of this
+package refuses a version it does not know: the node shows
+`storage unavailable`, and the files stay as they are. Once a newer release is
+installed again, the queue continues.
+
+| Format | Written by                                                          |
+| ------ | ------------------------------------------------------------------- |
+| 2      | version 0.1.0 and later                                             |
+| 3      | versions after 0.2.0, only for a file that contains a masked message |
+
+A masked message is rare, so going back usually just works. To be sure, let the
+queue release all messages first: an empty queue returns to format 2 when
+Node-RED stops normally or restarts to load the earlier version.
+
 ## Queues from builds before 0.1.0
 
 This section only concerns builds from the repository before the first npm
-release. Version 0.1.0 and later read their journal format 1 and write
-format 2. To return to such a build, restore a backup.
+release. Version 0.1.0 and later read their journal format 1 but do not write
+it. To return to such a build, restore a backup.
 
 These builds derived the directory name directly from the node ID. An existing
 directory is reused when its name identifies the node unambiguously. Some names
