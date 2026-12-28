@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-28)
 
 - A message can no longer smuggle data into a queue. A sender could hide
   complete storage records in a message. If exactly this message was damaged
