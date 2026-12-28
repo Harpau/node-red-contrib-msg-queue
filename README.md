@@ -64,6 +64,9 @@ settings. Then every message is the command, whatever it contains. This suits
 feedback loops and buttons: wire the end of the processing straight to a control
 node with the fixed number 1, and each finished message requests the next one.
 
+With the setting **Effect**, a number can also be **added** to the remaining
+one instead of replacing it. A `0` then changes nothing.
+
 A new queue starts with 0: it only stores until it receives its first number.
 Say the control node then receives `3`:
 
@@ -73,22 +76,24 @@ Say the control node then receives `3`:
 | 3               | All 3 are sent. The queue is empty and the number is used up.                                             |
 | 1               | The 1 message is sent. The next 2 that arrive are passed straight through, later ones are stored again.   |
 
-- **Numbers replace each other.** After `10`, of which 4 have been sent, a `2`
-  means 2 more, not 8. To keep a queue open, send a large number.
+- **Numbers replace each other**, unless the control node is set to add them.
+  After `10`, of which 4 have been sent, a `2` means 2 more, not 8. A control
+  node that adds makes it 8. To keep a queue open, send a large number.
 - **Valid numbers** are whole numbers from 0 to 9,007,199,254,740,991, also as a
   string of digits such as `"5"`. Anything else, including a string with spaces
   or a line break, is an error that a `catch` node can handle. The queue stays
   as it is.
 - **Several control nodes** can point to one queue, for example one in a
-  feedback loop and one for an operator. The most recent command applies. The
-  queue can be on any flow tab.
+  feedback loop and one for an operator. Their commands apply in the order of
+  their arrival. The queue can be on any flow tab.
 - **`msg.reset` works with any value**, even `false`. If processed messages are
   fed back to a control node, use a fixed number: it ignores `msg.reset`.
   Otherwise a message that happens to have this property empties the queue.
-- **Several workers on one queue** need care. If each requests its next message
-  with `1`, two requests count as one when the second arrives before the first
-  has been used, for example while the queue is empty. Use one worker per queue,
-  or send the number of idle workers.
+- **Several workers on one queue**: end each worker with a control node that
+  *adds* the fixed number 1. To begin, send the number of workers once, with a
+  control node that replaces the number. Do not use *replaces* for the workers:
+  two requests would count as one if the second arrived before the first had
+  been used, for example while the queue is empty.
 
 ## What survives what
 

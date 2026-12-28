@@ -80,6 +80,19 @@ test("everything the nodes load at runtime is part of the published files", () =
   assert.ok(seen.size >= 5);
 });
 
+test("published files have the same line endings on every system", () => {
+  // Otherwise a package that is packed on Windows differs from the others.
+  const files = pkg.files.flatMap((entry) => {
+    const full = path.join(ROOT, entry);
+    return fs.statSync(full).isDirectory() ? fs.readdirSync(full, { recursive: true }).map((name) => path.join(full, name)) : [full];
+  });
+  for (const file of [...files, path.join(ROOT, "package.json"), path.join(ROOT, "LICENSE")]) {
+    if (fs.statSync(file).isFile()) {
+      assert.ok(!fs.readFileSync(file).includes("\r"), `${path.relative(ROOT, file)} has no carriage return`);
+    }
+  }
+});
+
 test("tests and development files are not published", () => {
   for (const entry of ["test", "e2e", "docs", ".github", "AGENTS.md"]) {
     assert.ok(!pkg.files.includes(entry), `${entry} is not published`);
@@ -111,6 +124,7 @@ test("package.json, runtime files and editor files agree on the node types", () 
     );
     const icon = /icon: "([^"]+\.svg)"/.exec(html);
     assert.ok(icon, `${type} has an icon`);
+    assert.match(html, /inputLabels: function/, `${type} names its input`);
     assert.ok(fs.existsSync(path.join(ROOT, "nodes", "icons", icon[1])), `${icon[1]} exists`);
   }
 });
@@ -368,6 +382,8 @@ test("the editor accepts a fixed number only if the queue does", () => {
   assert.equal(label({ countType: "num", count: "3" }), 'msg-queue-control.label.release {"count":"3"}');
   assert.equal(label({ countType: "num", count: "3", name: "next" }), "next");
   assert.equal(label({ countType: "payload", count: "3" }), "msg queue control");
+  assert.equal(label({ countType: "num", count: "3", mode: "add" }), 'msg-queue-control.label.more {"count":"3"}');
+  assert.equal(definition.defaults.mode.value, "set", "a new control node replaces the number, like those of earlier versions");
 });
 
 test("the dialog of a queue lists only the control nodes that can reach it", () => {

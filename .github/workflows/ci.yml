@@ -37,6 +37,10 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - run: npm ci
       - run: npm test
+      # Misst, welchen Teil von lib und nodes die Unit-Tests ausfuehren, und
+      # scheitert unterhalb der Grenzen im Skript. Ein Lauf genuegt dafuer.
+      - run: npm run test:coverage
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 26
       - run: npm audit --audit-level=moderate
       - run: npm run pack:check
 

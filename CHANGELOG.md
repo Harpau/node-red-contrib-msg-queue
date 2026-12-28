@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- A control node can add to the remaining number instead of replacing it, with
+  the new setting *Effect*. This way several workers can share a queue: each
+  requests its next message with the fixed number 1, and no request gets lost.
+  Existing control nodes replace the number as before.
+- A deploy no longer reads the stored messages of a queue again. With a large
+  backlog this blocked Node-RED for a moment. A restart of Node-RED still reads
+  them once.
+- A queue also works on file systems that cannot flush directories, for example
+  some network drives and shared folders of virtual machines. Until now it
+  showed *storage unavailable* there. It logs a warning, because a power
+  failure can make a newly created file unavailable on them.
+- The editor names the input and the output of the nodes when the mouse is over
+  them.
+
 ## 0.3.0 (2026-12-28)
 
 - A message can no longer smuggle data into a queue. A sender could hide

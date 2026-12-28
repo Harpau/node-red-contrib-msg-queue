@@ -3,7 +3,9 @@
     "label": {
       "controls": "Controls",
       "no-controls": "No msg queue control node points to this queue yet.",
-      "unnamed-control": "msg queue control"
+      "unnamed-control": "msg queue control",
+      "input": "messages to store",
+      "output": "released messages"
     },
     "tip": "Messages are stored on disk and stay there until a <b>msg queue control</b> node releases them. A new queue releases nothing until it receives its first release count.",
     "status": {
@@ -21,6 +23,7 @@
       "dropped": "These message properties cannot be stored and were removed before queueing: __properties__",
       "recovered-torn": "Node-RED was not shut down cleanly: __bytes__ byte(s) of an unfinished write were discarded from the queue journal",
       "undeletable": "Could not delete the used-up queue file __file__ (__error__). It will be tried again.",
+      "directory-sync": "The file system of the queue storage __directory__ cannot flush directories (__error__). The queue works, but a power failure can make a storage file that was created shortly before unavailable.",
       "reserve": "The disk with the queue storage __directory__ is full. Stored messages can still be released and discarded, but new ones are rejected until there is space again.",
       "orphaned": "This queue was deleted while it still held __queued__ message(s). They are kept in __directory__. Delete that directory to discard them."
     },

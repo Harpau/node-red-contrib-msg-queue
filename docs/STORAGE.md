@@ -65,9 +65,10 @@ others itself.
   segment at around 8 MiB. A single larger message is stored whole in one
   segment. Segments whose messages have all been released are deleted. An empty
   queue starts a fresh segment once the active one has reached 1 MiB.
-- Memory use does not grow with the number of stored messages. When a queue
-  starts, its files are read once, so a very large backlog makes the start take
-  longer.
+- Memory use does not grow with the number of stored messages. When Node-RED
+  starts, the files of a queue are read once, so a very large backlog makes the
+  start take longer. A deploy does not read them again, unless they have changed
+  in the meantime.
 - Messages are stored in the serialisation format of Node.js (V8), which newer
   Node.js versions can read. Empty the queues before you switch to an older
   major version of Node.js.
@@ -86,7 +87,10 @@ others itself.
   flush without performing it widen this window.
 - On Windows, Node.js can flush the files but cannot separately flush their
   directory entries. A power failure can therefore make a newly created queue
-  directory or segment unavailable even after a file flush.
+  directory or segment unavailable even after a file flush. The same applies to
+  file systems that do not support it, for example some network drives and
+  shared folders of virtual machines. There the queue logs a warning when it
+  starts. Other errors, such as a failing disk, still count as errors.
 
 ## When something goes wrong
 

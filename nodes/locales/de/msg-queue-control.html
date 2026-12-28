@@ -25,13 +25,19 @@
     jede Nachricht diese Anzahl frei, und ihr Inhalt spielt keine Rolle.
     <code>payload</code> und <code>reset</code> werden dann beide ignoriert.
   </p>
+  <p>
+    Die Einstellung <b>Wirkung</b> legt fest, was eine Zahl bewirkt: Sie ersetzt
+    den Rest einer früheren Zahl, oder sie wird dazugezählt. Beim Dazuzählen
+    ändert <code>0</code> nichts.
+  </p>
 
   <h3>Details</h3>
   <p>
     Die Queue wird in den Einstellungen des Nodes ausgewählt. Sie kann auf
     einem beliebigen Flow-Tab liegen. Innerhalb eines Subflows kann auch
     eine Queue desselben Subflows ausgewählt werden. Mehrere Steuerungs-Nodes
-    können auf dieselbe Queue verweisen. Es gilt der jeweils letzte Befehl.
+    können auf dieselbe Queue verweisen. Ihre Befehle gelten in der
+    Reihenfolge ihres Eintreffens.
   </p>
   <p>
     Enthält die Queue weniger Nachrichten als angefordert, sendet sie alle und
@@ -57,11 +63,12 @@
     leeren.
   </p>
   <p>
-    Zahlen werden nicht addiert. Teilen sich mehrere Verarbeiter eine Queue und
-    fordert jeder seine nächste Nachricht mit <code>1</code> an, zählen zwei
+    Teilen sich mehrere Verarbeiter eine Queue, soll der Steuerungs-Node am Ende
+    jedes Verarbeiters die feste Anzahl 1 <i>dazuzählen</i>. Zum Start einmal die
+    Anzahl der Verarbeiter an einen Steuerungs-Node senden, der die Anzahl
+    ersetzt. Würden auch die Verarbeiter sie ersetzen, zählten zwei
     Anforderungen als eine, wenn die zweite eintrifft, bevor die erste
-    verbraucht ist, zum Beispiel solange die Queue leer ist. Je Queue nur einen
-    Verarbeiter einsetzen oder die Anzahl der freien Verarbeiter senden.
+    verbraucht ist, zum Beispiel solange die Queue leer ist.
   </p>
 
   <h3>Referenzen</h3>

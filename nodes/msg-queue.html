@@ -7,6 +7,12 @@
     },
     inputs: 1,
     outputs: 1,
+    inputLabels: function () {
+      return this._("msg-queue.label.input");
+    },
+    outputLabels: function () {
+      return this._("msg-queue.label.output");
+    },
     icon: "msg-queue.svg",
     paletteLabel: "msg queue",
     label: function () {

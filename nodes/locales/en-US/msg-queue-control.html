@@ -24,13 +24,18 @@
     this number, and its content does not matter. <code>payload</code> and
     <code>reset</code> are both ignored then.
   </p>
+  <p>
+    The setting <b>Effect</b> decides what a number does: it replaces what is
+    left of an earlier number, or it is added to it. When adding, <code>0</code>
+    changes nothing.
+  </p>
 
   <h3>Details</h3>
   <p>
     Select the queue in the node's settings. The queue can be on any flow tab.
     A control inside a subflow can also select a queue in that subflow.
-    Several control nodes can point to the same queue. The most recent command
-    applies.
+    Several control nodes can point to the same queue. Their commands apply in
+    the order of their arrival.
   </p>
   <p>
     If the queue holds fewer messages than requested, it sends all of them and
@@ -54,11 +59,11 @@
     the property <code>reset</code> would empty the queue.
   </p>
   <p>
-    Numbers are not added up. If several workers share a queue and each
-    requests its next message with <code>1</code>, two requests count as one
-    when the second arrives before the first has been used, for example while
-    the queue is empty. Use one worker per queue, or send the number of idle
-    workers.
+    If several workers share a queue, let the control node at the end of each
+    worker <i>add</i> the fixed number 1. To begin, send the number of workers
+    once to a control node that replaces the number. If the workers replaced it
+    as well, two requests would count as one when the second arrives before the
+    first has been used, for example while the queue is empty.
   </p>
 
   <h3>References</h3>

@@ -1,0 +1,5 @@
+# Dieselben Zeilenenden auf jedem System. Sonst packt ein Checkout unter
+# Windows andere Bytes als einer unter Linux oder macOS.
+* text=auto eol=lf
+*.mqj binary
+*.png binary

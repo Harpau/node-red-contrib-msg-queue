@@ -100,9 +100,15 @@
           },
         },
         countType: { value: "payload" },
+        // "set" replaces the remaining number, "add" is added to it. Nodes of
+        // earlier versions do not have the property and replace it.
+        mode: { value: "set" },
       },
       inputs: 1,
       outputs: 0,
+      inputLabels: function () {
+        return this._("msg-queue-control.label.input");
+      },
       align: "right",
       icon: "msg-queue-control.svg",
       paletteLabel: "msg queue control",
@@ -114,9 +120,10 @@
         const name = canAddress(this, target) ? target.name : "";
         if (this.countType === "num") {
           // No other node of the flow shows this number.
+          const more = this.mode === "add";
           return name
-            ? this._("msg-queue-control.label.release-of", { count: this.count, name: name })
-            : this._("msg-queue-control.label.release", { count: this.count });
+            ? this._(more ? "msg-queue-control.label.more-of" : "msg-queue-control.label.release-of", { count: this.count, name: name })
+            : this._(more ? "msg-queue-control.label.more" : "msg-queue-control.label.release", { count: this.count });
         }
         return name ? this._("msg-queue-control.label.control-of", { name: name }) : "msg queue control";
       },
@@ -154,6 +161,17 @@
         select.val(current);
         $("#node-input-msg-queue-none").toggle(queues.length === 0);
 
+        const mode = $("#node-input-mode").val(node.mode === "add" ? "add" : "set");
+        // The tip describes the chosen combination.
+        function showTip() {
+          const fixed = $("#node-input-count").typedInput("type") === "num";
+          const add = mode.val() === "add";
+          $("#node-input-msg-queue-tip-payload").toggle(!fixed && !add);
+          $("#node-input-msg-queue-tip-payload-add").toggle(!fixed && add);
+          $("#node-input-msg-queue-tip-fixed").toggle(fixed && !add);
+          $("#node-input-msg-queue-tip-fixed-add").toggle(fixed && add);
+        }
+
         $("#node-input-count")
           .typedInput({
             default: "payload",
@@ -163,12 +181,9 @@
               { value: "num", label: node._("msg-queue-control.label.fixed"), icon: "red/images/typedInput/09.svg", validate: isCount },
             ],
           })
-          .on("change", function () {
-            const fixed = $("#node-input-count").typedInput("type") === "num";
-            $("#node-input-msg-queue-tip-payload").toggle(!fixed);
-            $("#node-input-msg-queue-tip-fixed").toggle(fixed);
-          })
+          .on("change", showTip)
           .trigger("change");
+        mode.on("change", showTip);
       },
       oneditsave: function () {
         stopEditing();
@@ -195,6 +210,15 @@
     <input type="text" id="node-input-count" style="width: 70%;">
     <input type="hidden" id="node-input-countType">
   </div>
+  <div class="form-row">
+    <label for="node-input-mode"><i class="fa fa-plus-square-o"></i> <span data-i18n="msg-queue-control.label.mode"></span></label>
+    <select id="node-input-mode" style="width: 70%;">
+      <option value="set" data-i18n="msg-queue-control.label.mode-set"></option>
+      <option value="add" data-i18n="msg-queue-control.label.mode-add"></option>
+    </select>
+  </div>
   <div class="form-tips" id="node-input-msg-queue-tip-payload" data-i18n="[html]msg-queue-control.tip"></div>
+  <div class="form-tips" id="node-input-msg-queue-tip-payload-add" style="display: none;" data-i18n="[html]msg-queue-control.tip-add"></div>
   <div class="form-tips" id="node-input-msg-queue-tip-fixed" style="display: none;" data-i18n="[html]msg-queue-control.tip-fixed"></div>
+  <div class="form-tips" id="node-input-msg-queue-tip-fixed-add" style="display: none;" data-i18n="[html]msg-queue-control.tip-fixed-add"></div>
 </script>
