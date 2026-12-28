@@ -192,8 +192,9 @@ when a queue grows too long. They are missing while the storage is unavailable.
   same storage directory, its queues stay closed until the first one has ended.
   This cannot be detected between different machines or containers, so never let
   them share a storage directory.
-- Empty the queues before you switch to an *older* major version of Node.js: it
-  may not be able to read the stored messages.
+- Empty the queues before you switch to an *older* major version of Node.js or
+  an older version of this package: it may not be able to read the stored
+  messages.
 
 ## More
 

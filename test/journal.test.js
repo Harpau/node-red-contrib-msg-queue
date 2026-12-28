@@ -8,30 +8,11 @@ const zlib = require("node:zlib");
 
 const { Journal, FILE_HEADER_BYTES, RECORD_HEADER_BYTES, FORMAT_VERSION } = require("../lib/journal");
 const { crc32js } = require("../lib/crc32");
-const { copyRunning, tempDir, segmentFiles, fastFs } = require("./support");
+const { TYPE_MESSAGE, TYPE_STATE, copyRunning, fastFs, record, segmentFiles, stateRecord, tempDir } = require("./support");
 
 const referenceCrc = typeof zlib.crc32 === "function" ? zlib.crc32 : crc32js;
 
-const TYPE_MESSAGE = 1;
-const TYPE_STATE = 2;
 const FILE_HEADER = Buffer.concat([Buffer.from("NRMQJNL", "latin1"), Buffer.from([FORMAT_VERSION])]);
-
-// An encoder written from the format description, independent of the one in
-// lib/journal.js.
-function record(type, seq, payload, codec = 0) {
-  const header = Buffer.alloc(RECORD_HEADER_BYTES);
-  Buffer.from([0xab, 0x4d, 0x51, 0x0a]).copy(header, 0);
-  header[4] = type;
-  header[5] = codec;
-  header.writeBigUInt64LE(BigInt(seq), 8);
-  header.writeUInt32LE(payload.length, 16);
-  header.writeUInt32LE(referenceCrc(Buffer.concat([header.subarray(4, 20), payload])), 20);
-  return Buffer.concat([header, payload]);
-}
-
-function stateRecord(head, next, remaining) {
-  return record(TYPE_STATE, next, Buffer.from(JSON.stringify({ head, next, remaining })));
-}
 
 function body(index) {
   return Buffer.from(`message-${index}`);

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- A message can no longer smuggle data into a queue. A sender could hide
+  complete storage records in a message. If exactly this message was damaged
+  on disk or only partly written in a power failure, the next start took the
+  hidden records for real ones: it released forged messages, skipped stored
+  ones or changed the number to release. Messages that contain such data are
+  now stored in a masked form. This applies to messages stored from this
+  version on; messages that are already in a queue stay as they are.
+- A queue that holds such a message uses version 3 of the storage format,
+  which earlier releases refuse to open without changing it. All other queues
+  can still be read by earlier releases.
+
 ## 0.2.0 (2026-12-27)
 
 - A control node can send a fixed number from its settings instead of

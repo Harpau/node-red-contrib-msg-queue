@@ -101,7 +101,8 @@ Diese Semantik ist mit dem Benutzer abgestimmt. Nicht ohne Auftrag aendern.
   und prueft Wiederherstellung und Formatversionen, `identity` prueft
   Verzeichnisse und Lebenszyklus, `upgrade` den Lesepfad fuer Format 1 und
   eine Nachricht, die groesser ist als ein Segment, `lock` die Sperre gegen
-  einen echten zweiten Prozess, `disk-full` den vollen Datentraeger.
+  einen echten zweiten Prozess, `disk-full` den vollen Datentraeger,
+  `embedded` Nachrichten, deren Inhalt wie Datensaetze des Speichers aussieht.
   `test/support.js` enthaelt die Laufzeit-Attrappe und `smallDisk`, einen
   Datentraeger mit begrenzter Groesse.
 - `e2e/run.js`: End-to-End-Test gegen ein echtes Node-RED.
@@ -179,11 +180,28 @@ daran brauchen einen Test, der den Fehlerfall zeigt.
   Formatversionen geprueft. Erst danach wird abgeschnitten, entfernt oder
   geschrieben. Eine unbekannte Version wird abgelehnt, ohne Dateien zu
   veraendern.
-- `FORMAT_VERSION` ist 2. Format 1 (Stand `ebf679f`) wird gelesen; beim ersten
-  Oeffnen eines solchen Journals beginnt ein neues Segment im Format 2, bevor
-  etwas Neues geschrieben wird. Ein aelterer Stand liest Format 2 nicht, der
-  Rueckweg fuehrt nur ueber eine Sicherung. Aenderungen am Dateiformat erhoehen
-  `FORMAT_VERSION` und brauchen einen Lesepfad fuer vorhandene Daten.
+- Die Startmarke eines Datensatzes (`RECORD_MAGIC`) steht auf dem Datentraeger
+  nur am Anfang eines Datensatzes. Nach einem Schaden sucht der Leser nach der
+  naechsten Marke; stuende sie im Inhalt einer Nachricht, koennte ein Absender
+  dort fertige Datensaetze ablegen. `encodeMessage` maskiert deshalb einen
+  Inhalt, der sie enthielte (Flag im Datensatzkopf, vier Zufallsbyte, XOR),
+  und prueft auch Laenge und Pruefsumme davor. State-Datensaetze werden nie
+  maskiert: Ihr Inhalt stammt nur vom Journal, und der Leser hebt bei ihnen
+  keine Maske auf. `embedded` prueft das an jeder Stelle eines solchen
+  Datensatzes. Bewusst kein Zufallswert je Segment in der Pruefsumme: Er
+  stuende im Dateikopf, und ein beschaedigter Kopf machte dann das ganze
+  Segment unlesbar.
+- `FORMAT_VERSION` ist 3, geschrieben wird aber immer die niedrigste Version,
+  die den Inhalt des Segments beschreibt: 2, und 3 nur fuer ein Segment mit
+  einer maskierten Nachricht; vor ihr beginnt deshalb ein neues Segment. Eine
+  leere Queue kehrt beim Schliessen zu Version 2 zurueck. So kann eine
+  fruehere Version des Pakets fast immer uebernehmen; kann sie es nicht,
+  lehnt sie ab, ohne etwas zu veraendern (docs/STORAGE.md).
+- Format 1 (Stand `ebf679f`) wird gelesen; beim ersten Oeffnen eines solchen
+  Journals beginnt ein neues Segment im Format 2, bevor etwas Neues geschrieben
+  wird. `ebf679f` selbst liest Format 2 nicht, der Rueckweg dorthin fuehrt nur
+  ueber eine Sicherung. Aenderungen am Dateiformat erhoehen `FORMAT_VERSION`
+  und brauchen einen Lesepfad fuer vorhandene Daten.
 - Nachrichten werden vor dem Speichern immer bereinigt und kopiert, ohne
   Schnellpfad. Gewoehnliche Objekte werden an ihren eigenen aufzaehlbaren
   Schluesseln kopiert, nicht am Prototyp erkannt: Objekte aus dem
