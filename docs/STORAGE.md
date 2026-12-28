@@ -151,10 +151,10 @@ package refuses a version it does not know: the node shows
 `storage unavailable`, and the files stay as they are. Once a newer release is
 installed again, the queue continues.
 
-| Format | Written by                                                          |
-| ------ | ------------------------------------------------------------------- |
-| 2      | version 0.1.0 and later                                             |
-| 3      | versions after 0.2.0, only for a file that contains a masked message |
+| Format | Written by                                                              |
+| ------ | ----------------------------------------------------------------------- |
+| 2      | version 0.1.0 and later                                                 |
+| 3      | version 0.3.0 and later, only for a file that contains a masked message |
 
 A masked message is rare, so going back usually just works. To be sure, let the
 queue release all messages first: an empty queue returns to format 2 when
