@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-29)
 
 - A control node can add to the remaining number instead of replacing it, with
   the new setting *Effect*. This way several workers can share a queue: each
   requests its next message with the fixed number 1, and no request gets lost.
-  Existing control nodes replace the number as before.
+  Existing control nodes replace the number as before. Earlier releases do not
+  know the setting: after going back to one, every control node replaces the
+  number.
 - A deploy no longer reads the stored messages of a queue again. With a large
   backlog this blocked Node-RED for a moment. A restart of Node-RED still reads
   them once.
