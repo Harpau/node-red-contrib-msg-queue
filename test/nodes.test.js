@@ -1100,6 +1100,111 @@ test("without the setting, as in flows of earlier versions, the message decides"
   await runtime.stop(queue);
 });
 
+test("a control node can add to the remaining number", async (t) => {
+  const userDir = tempDir(t);
+  let runtime = createRuntime({ userDir });
+  let queue = runtime.queue();
+  const next = runtime.control("queue-1", "control-next", { countType: "num", count: "1", mode: "add" });
+  const more = runtime.control("queue-1", "control-more", { countType: "payload", mode: "add" });
+  const set = runtime.control("queue-1", "control-set", { countType: "payload", mode: "set" });
+
+  // Three workers ask for work while the queue is empty: none is forgotten.
+  for (let i = 0; i < 3; i += 1) {
+    await command(runtime, next, { payload: "finished", reset: true });
+  }
+  assert.deepEqual(queue.getQueueState(), { ...queue.getQueueState(), queued: 0, remaining: 3 });
+  assert.equal(lastStatus(next).text, 'msg-queue-control.status.more {"count":1}');
+  await command(runtime, more, { payload: "2" });
+  assert.equal(queue.getQueueState().remaining, 5);
+  await command(runtime, more, { payload: 0 });
+  assert.equal(queue.getQueueState().remaining, 5, "0 adds nothing and does not stop");
+  await command(runtime, set, { payload: 4 });
+  assert.equal(queue.getQueueState().remaining, 4, "the other mode still replaces");
+
+  // The sum survives a restart and is used up by stored and new messages.
+  await runtime.stop(queue);
+  runtime = createRuntime({ userDir });
+  queue = runtime.queue();
+  const again = runtime.control("queue-1", "control-next", { countType: "num", count: "1", mode: "add" });
+  await command(runtime, again, {});
+  for (let i = 1; i <= 7; i += 1) {
+    await runtime.receive(queue, { payload: i });
+  }
+  assert.deepEqual(payloads(queue.sent), [1, 2, 3, 4, 5]);
+  await command(runtime, again, {});
+  await command(runtime, again, {});
+  await quiet(queue);
+  assert.deepEqual(payloads(queue.sent), [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(queue.getQueueState().remaining, 0);
+
+  // Adding also follows the rules for numbers and for msg.reset.
+  const adding = runtime.control("queue-1", "control-more", { countType: "payload", mode: "add" });
+  assert.match((await runtime.receive(adding, { payload: -1 })).error.message, /invalid-payload/);
+  await command(runtime, adding, { payload: 3 });
+  await command(runtime, adding, { reset: true });
+  assert.equal(queue.getQueueState().remaining, 0);
+  await runtime.stop(queue);
+  assert.match((await runtime.receive(adding, { payload: 1 })).error.message, /no-queue/);
+});
+
+test("a queue without storage rejects an addition", async (t) => {
+  const userDir = path.join(tempDir(t), "file");
+  fs.writeFileSync(userDir, "not a directory");
+  const runtime = createRuntime({ userDir });
+  const queue = runtime.queue();
+  const next = runtime.control("queue-1", "control-next", { countType: "num", count: "1", mode: "add" });
+  assert.match((await runtime.receive(next, {})).error.message, /errors\.unavailable/);
+  await runtime.stop(queue);
+});
+
+test("adding to the largest number keeps the queue open", async (t) => {
+  const runtime = createRuntime({ userDir: tempDir(t) });
+  const queue = runtime.queue();
+  await command(runtime, runtime.control("queue-1", "control-open"), { payload: Number.MAX_SAFE_INTEGER });
+  const next = runtime.control("queue-1", "control-next", { countType: "num", count: String(Number.MAX_SAFE_INTEGER), mode: "add" });
+  await command(runtime, next, {});
+  assert.equal(queue.getQueueState().remaining, Number.MAX_SAFE_INTEGER);
+  await runtime.stop(queue);
+});
+
+test("an addition that cannot be recorded is an error and changes nothing", async (t) => {
+  const disk = { ...fastFs };
+  const runtime = createRuntime({ userDir: tempDir(t), overrides: { journalOptions: { fs: disk, syncDelay: 0 } } });
+  const queue = runtime.queue();
+  await command(runtime, runtime.control(), { payload: 2 });
+  const next = runtime.control("queue-1", "control-next", { countType: "num", count: "1", mode: "add" });
+  const { writevSync } = disk;
+  disk.writevSync = () => {
+    throw Object.assign(new Error("simulated"), { code: "EIO" });
+  };
+  assert.match((await runtime.receive(next, {})).error.message, /errors\.storage/);
+  assert.equal(queue.getQueueState().remaining, 2);
+  disk.writevSync = writevSync;
+  await command(runtime, next, {});
+  assert.equal(queue.getQueueState().remaining, 3);
+  await runtime.stop(queue);
+});
+
+test("a file system that cannot flush directories is worth one warning", { skip: process.platform === "win32" }, async (t) => {
+  const disk = {
+    ...fastFs,
+    fsyncSync(fd) {
+      if (fs.fstatSync(fd).isDirectory()) {
+        throw Object.assign(new Error("EINVAL: simulated"), { code: "EINVAL" });
+      }
+    },
+  };
+  const runtime = createRuntime({ userDir: tempDir(t), overrides: { journalOptions: { fs: disk, syncDelay: 0, segmentBytes: 200 } } });
+  const queue = runtime.queue();
+  for (let i = 1; i <= 5; i += 1) {
+    assert.equal((await runtime.receive(queue, { payload: "x".repeat(200) })).error, null);
+  }
+  assert.deepEqual(queue.errors, []);
+  assert.equal(queue.warnings.length, 1);
+  assert.match(queue.warnings[0], /^msg-queue\.warn\.directory-sync .*EINVAL/);
+  await runtime.stop(queue);
+});
+
 test("an unusable fixed number is an error and leaves the queue as it is", async (t) => {
   const runtime = createRuntime({ userDir: tempDir(t) });
   const queue = runtime.queue();

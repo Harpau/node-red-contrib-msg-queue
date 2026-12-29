@@ -162,6 +162,52 @@ async function exerciseImportedFlows({ red, scenario, waitFor, buildFlows, fn, r
     assert.deepEqual(red.events("error"), []);
   });
 
+  await scenario("requests of several workers add up, also across a restart", async () => {
+    const flows = buildFlows();
+    const control = (id, mode) => ({ id, type: "msg-queue control", z: tab, queue: "shared-queue", countType: "num", count: "1", mode, wires: [] });
+    flows.push(
+      button("shared-store", "shared-queue", "job"),
+      { id: "shared-queue", type: "msg-queue", z: tab, wires: [["shared-output"]] },
+      observer("shared-output", '{t:"shared", payload:msg.payload}'),
+      button("worker-1", "worker-1-next", "done"),
+      control("worker-1-next", "add"),
+      button("worker-2", "worker-2-next", "done"),
+      control("worker-2-next", "add"),
+      button("operator", "operator-set", "go"),
+      control("operator-set", "set"),
+      { id: "shared-status", type: "status", z: tab, scope: ["shared-queue"], wires: [["observe-shared-status"]] },
+      observer("observe-shared-status", '{t:"shared-status", queued:msg.status.queued, remaining:msg.status.remaining}')
+    );
+    await red.deploy(flows);
+    const numbers = (queued, remaining) =>
+      waitFor(`${queued} queued, ${remaining} remaining`, () => {
+        const last = red.events("shared-status").at(-1);
+        return last && last.queued === queued && last.remaining === remaining;
+      });
+    red.forget();
+    // Both ask while the queue is empty.
+    await inject(red, "worker-1");
+    await inject(red, "worker-2");
+    await numbers(0, 2);
+    await red.stop();
+    red.forget();
+    await red.start();
+    await numbers(0, 2);
+    await inject(red, "worker-1");
+    await numbers(0, 3);
+    for (const payload of ["A", "B", "C", "D"]) {
+      await inject(red, "shared-store", payload);
+    }
+    await numbers(1, 0);
+    assert.deepEqual(red.events("shared").map((event) => event.payload), ["A", "B", "C"]);
+    await inject(red, "operator");
+    await numbers(0, 0);
+    await inject(red, "worker-1");
+    await inject(red, "operator");
+    await numbers(0, 1);
+    assert.deepEqual(red.events("error"), []);
+  });
+
   await scenario("the installed one-at-a-time example keeps work serial across restart", async () => {
     const file = path.join(red.userDir, "node_modules", pkg, "examples", "02-one-at-a-time.json");
     const example = JSON.parse(fs.readFileSync(file, "utf8"));

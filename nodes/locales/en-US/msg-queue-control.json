@@ -9,13 +9,22 @@
       "count": "Number",
       "fixed": "fixed number",
       "release": "release __count__",
-      "release-of": "release __count__: __name__"
+      "release-of": "release __count__: __name__",
+      "more": "release __count__ more",
+      "more-of": "release __count__ more: __name__",
+      "mode": "Effect",
+      "mode-set": "replaces the remaining number",
+      "mode-add": "is added to the remaining number",
+      "input": "command"
     },
     "tip": "<code>msg.payload</code> = number of messages the queue releases. A new number replaces the previous one, <code>0</code> stops the release. A message with <code>msg.reset</code>, whatever its value, empties the queue.",
     "tip-fixed": "Every message makes the queue release this number of messages, which replaces the previous number. The content of the message does not matter, not even <code>msg.reset</code>.",
+    "tip-add": "<code>msg.payload</code> = number of messages the queue releases in addition to those it still has to release. <code>0</code> changes nothing. A message with <code>msg.reset</code>, whatever its value, empties the queue.",
+    "tip-fixed-add": "Every message makes the queue release this number of messages in addition to those it still has to release. The content of the message does not matter, not even <code>msg.reset</code>.",
     "status": {
       "no-queue": "queue not found",
       "count": "release __count__",
+      "more": "release __count__ more",
       "reset": "queue emptied"
     },
     "errors": {

@@ -69,6 +69,11 @@ eine gezaehlte Anzahl Nachrichten auf Anforderung ausgibt.
   nicht. Der Zweck sind Rueckkopplungen, in denen eine verarbeitete Nachricht
   zufaellig `reset` tragen kann. Fehlt `countType` (Flows bis 0.1.1), gilt
   `msg.payload`.
+- Die Einstellung `mode` legt fest, was die Anzahl bewirkt: `"set"` ersetzt den
+  Rest, `"add"` zaehlt sie dazu (`addReleaseCount`), damit Anforderungen
+  mehrerer Verarbeiter nicht verloren gehen. Beim Dazuzaehlen aendert 0 nichts,
+  und die Summe endet bei `Number.MAX_SAFE_INTEGER`. Fehlt `mode` (Flows bis
+  0.3.0), gilt `"set"`. `msg.reset` wirkt in beiden Faellen gleich.
 - Eine ungueltige Eingabe, ein fehlendes Ziel und ein abgewiesener
   Schreibzugriff sind Fehler ueber `done(err)` (fuer `catch`-Nodes) und lassen
   die Queue unveraendert.
@@ -79,8 +84,8 @@ Diese Semantik ist mit dem Benutzer abgestimmt. Nicht ohne Auftrag aendern.
 
 - `nodes/msg-queue.js`: Node-Logik (Durchleiten, geplante Ausgabe, Status,
   Abschluss, Aufraeumen beim Loeschen).
-- `nodes/msg-queue-control.js`: Steuerungs-Node; ruft `setReleaseCount` und
-  `resetQueue` des Queue-Nodes auf.
+- `nodes/msg-queue-control.js`: Steuerungs-Node; ruft `setReleaseCount`,
+  `addReleaseCount` und `resetQueue` des Queue-Nodes auf.
 - `lib/journal.js`: persistenter Speicher (Segmentdateien, Wiederherstellung).
   Das Dateiformat steht im Kopfkommentar. `changeState` bindet Entnahme und
   Ausgabe-Anzahl an den geschriebenen State-Datensatz.
@@ -102,7 +107,8 @@ Diese Semantik ist mit dem Benutzer abgestimmt. Nicht ohne Auftrag aendern.
   Verzeichnisse und Lebenszyklus, `upgrade` den Lesepfad fuer Format 1 und
   eine Nachricht, die groesser ist als ein Segment, `lock` die Sperre gegen
   einen echten zweiten Prozess, `disk-full` den vollen Datentraeger,
-  `embedded` Nachrichten, deren Inhalt wie Datensaetze des Speichers aussieht.
+  `embedded` Nachrichten, deren Inhalt wie Datensaetze des Speichers aussieht,
+  `handover` die Uebergabe an den Nachfolger beim Deploy.
   `test/support.js` enthaelt die Laufzeit-Attrappe und `smallDisk`, einen
   Datentraeger mit begrenzter Groesse.
 - `e2e/run.js`: End-to-End-Test gegen ein echtes Node-RED.
@@ -137,7 +143,17 @@ daran brauchen einen Test, der den Fehlerfall zeigt.
   per fsync des Verzeichnisses gesichert, der Name eines Segments, bevor sein
   erster Datensatz geschrieben wird. Fehler dabei werden gemeldet, nicht
   uebergangen. Unter Windows bietet Node.js dafuer keinen Weg;
-  docs/STORAGE.md nennt die Folge.
+  docs/STORAGE.md nennt die Folge. Ebenso arbeitet die Queue auf
+  Dateisystemen, die ein Verzeichnis nicht sichern koennen (`NO_DIRECTORY_OPEN`,
+  `NO_DIRECTORY_FSYNC`), mit einer Warnung je Start. Nur Fehlercodes aufnehmen,
+  die "nicht unterstuetzt" bedeuten: `EIO` ist und bleibt ein Schreibfehler.
+- Ein Deploy liest den Bestand nicht erneut: Ein geschlossenes Journal
+  hinterlaesst in `handover`, was es ueber seine Dateien weiss, und der Node
+  gibt es dem Nachfolger im selben Prozess (`handovers`). Der Nachfolger prueft
+  unter der Sperre Nummer, Inode, Groesse, `mtime` und `ctime` jeder Datei; bei
+  der kleinsten Abweichung liest er alles. Aufgenommen wird der Stand, bevor
+  die Sperre faellt. Nach einem Fehler beim Schliessen und solange ein
+  Reservesegment dabei ist, gibt es keine Uebergabe.
 - Nachrichten koennen vertrauliche Daten enthalten. Neue Verzeichnisse
   entstehen mit Modus 700, Segmentdateien und `undecodable-*.bin` mit 600. Die
   Rechte vorhandener Verzeichnisse und Dateien aendert der Node nicht, damit
@@ -297,9 +313,15 @@ npm run pack:check
 - Die CI (`.github/workflows/ci.yml`) fuehrt die Unit-Tests auf Node.js
   22.0.0, 22, 24 und 26 unter Linux sowie auf Windows und macOS aus, und den
   End-to-End-Test mit Node-RED 4.0.0, 4.x und der neuesten Version. Unter
-  Windows werden neun Tests uebersprungen: fuenf zum fsync von Verzeichnissen,
+  Windows werden 18 Tests uebersprungen: 14 zum fsync von Verzeichnissen,
   zwei zu Zugriffsrechten, einer zur Kopie einer laufenden Queue und einer zum
   Warten bei einem frueheren Verzeichnisnamen.
+- `npm run test:coverage` misst, welchen Teil von `lib` und `nodes` die
+  Unit-Tests ausfuehren, und scheitert unterhalb der Grenzen im Skript. Die CI
+  fuehrt es einmal aus (Linux, Node.js 26). `lib/lock.js` erreicht je System nur
+  seinen eigenen Zweig.
+- `.gitattributes` legt LF fest, damit das Paket auf jedem System gleich gepackt
+  wird; ein Test prueft die ausgelieferten Dateien.
 - Ein Test schliesst seine Queue, bevor `tempDir` das Verzeichnis entfernt:
   Windows loescht die Sperrdatei einer offenen Queue nicht. `t.after` laeuft in
   der Reihenfolge der Anmeldung, also erst nach dem Aufraeumen von `tempDir`.

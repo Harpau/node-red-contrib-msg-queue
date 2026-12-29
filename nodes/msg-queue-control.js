@@ -43,6 +43,7 @@ module.exports = function registerMsgQueueControlNode(RED) {
     node.queue = config.queue;
     // Flows of earlier versions do not have the setting: the message decides.
     const fixed = config.countType === "num";
+    const adding = config.mode === "add";
 
     function findQueue() {
       const target = node.queue ? RED.nodes.getNode(node.queue) : null;
@@ -109,8 +110,12 @@ module.exports = function registerMsgQueueControlNode(RED) {
           );
           return;
         }
-        target.setReleaseCount(count, done);
-        showStatus({ fill: "grey", shape: "dot", text: RED._("msg-queue-control.status.count", { count }) });
+        if (adding) {
+          target.addReleaseCount(count, done);
+        } else {
+          target.setReleaseCount(count, done);
+        }
+        showStatus({ fill: "grey", shape: "dot", text: RED._(adding ? "msg-queue-control.status.more" : "msg-queue-control.status.count", { count }) });
       } catch (err) {
         done(err);
       }

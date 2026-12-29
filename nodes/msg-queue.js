@@ -22,6 +22,9 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
   const drainBatch = overrides.drainBatch || DRAIN_BATCH;
   const statusInterval = overrides.statusInterval === undefined ? STATUS_INTERVAL_MS : overrides.statusInterval;
   const starting = flowsStarted(RED);
+  // What a stopped queue leaves to the node that a deploy starts in its
+  // place, by directory. A restart of Node-RED reads the files instead.
+  const handovers = new Map();
 
   function MsgQueueNode(config) {
     RED.nodes.createNode(this, config);
@@ -240,6 +243,18 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
     };
 
     /**
+     * Adds to the number of messages that are still to be released. Used by
+     * the msg-queue control node.
+     */
+    node.addReleaseCount = function addReleaseCount(count, done) {
+      if (journal === null || closed) {
+        throw unavailable();
+      }
+      // A queue that is kept open with the largest number stays open.
+      node.setReleaseCount(Math.min(journal.remaining + count, Number.MAX_SAFE_INTEGER), done);
+    };
+
+    /**
      * Discards all stored messages and stops releasing. Used by the
      * msg-queue control node.
      */
@@ -267,6 +282,8 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
     function onJournalWarning(info) {
       if (info.code === "undeletable") {
         node.warn(RED._("msg-queue.warn.undeletable", info));
+      } else if (info.code === "directory-sync") {
+        warnOnce("directory-sync", RED._("msg-queue.warn.directory-sync", { directory: node.directory, error: info.error }));
       } else if (info.code === "reserve") {
         warnOnce("reserve", RED._("msg-queue.warn.reserve", { directory: node.directory }));
       } else {
@@ -281,8 +298,11 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
         node.directory = existingQueueDirectory(journalOptions.fs || fs, directory, node.id, (legacy) =>
           new Error(RED._("msg-queue.errors.ambiguous-directory", { legacy, directory }))
         );
+        const handover = handovers.get(node.directory);
+        handovers.delete(node.directory);
         const opened = new Journal(node.directory, {
           ...journalOptions,
+          handover,
           owner: { id: node.id, name: node.name, flow: node.z },
           onWarn: onJournalWarning,
           onError: reportStorageError,
@@ -424,6 +444,8 @@ module.exports = function registerMsgQueueNode(RED, overrides = {}) {
           } else {
             node.warn(RED._("msg-queue.warn.orphaned", { queued, directory: node.directory }));
           }
+        } else if (closing.handover !== null) {
+          handovers.set(node.directory, closing.handover);
         }
         done();
       });

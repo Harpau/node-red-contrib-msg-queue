@@ -9,13 +9,22 @@
       "count": "Anzahl",
       "fixed": "feste Anzahl",
       "release": "__count__ ausgeben",
-      "release-of": "__count__ ausgeben: __name__"
+      "release-of": "__count__ ausgeben: __name__",
+      "more": "__count__ zusätzlich ausgeben",
+      "more-of": "__count__ zusätzlich ausgeben: __name__",
+      "mode": "Wirkung",
+      "mode-set": "ersetzt die restliche Anzahl",
+      "mode-add": "erhöht die restliche Anzahl",
+      "input": "Befehl"
     },
     "tip": "<code>msg.payload</code> = Anzahl der Nachrichten, die die Queue ausgibt. Eine neue Zahl ersetzt die bisherige, <code>0</code> stoppt die Ausgabe. Eine Nachricht mit <code>msg.reset</code> leert die Queue, egal mit welchem Wert.",
     "tip-fixed": "Jede Nachricht lässt die Queue so viele Nachrichten ausgeben; die Zahl ersetzt die bisherige. Der Inhalt der Nachricht spielt keine Rolle, auch <code>msg.reset</code> nicht.",
+    "tip-add": "<code>msg.payload</code> = Anzahl der Nachrichten, die die Queue zusätzlich zu den noch ausstehenden ausgibt. <code>0</code> ändert nichts. Eine Nachricht mit <code>msg.reset</code> leert die Queue, egal mit welchem Wert.",
+    "tip-fixed-add": "Jede Nachricht lässt die Queue so viele Nachrichten zusätzlich zu den noch ausstehenden ausgeben. Der Inhalt der Nachricht spielt keine Rolle, auch <code>msg.reset</code> nicht.",
     "status": {
       "no-queue": "Queue nicht gefunden",
       "count": "__count__ ausgeben",
+      "more": "__count__ zusätzlich ausgeben",
       "reset": "Queue geleert"
     },
     "errors": {

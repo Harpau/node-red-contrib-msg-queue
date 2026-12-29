@@ -92,12 +92,10 @@ git diff --check
   gh run rerun <run-id> --failed
   ```
 
-- Der Windows-Job meldet im Pack-Check eine andere Pruefsumme und eine
-  groessere entpackte Groesse als die uebrigen Jobs. Sein Checkout hat
-  Windows-Zeilenenden (CRLF); das Repository legt die Zeilenenden nicht ueber
-  eine `.gitattributes` fest. Die Pruefsumme des lokalen Archivs deshalb mit
-  den Linux- und macOS-Jobs vergleichen. Sie steht dort im Pack-Check
-  (`npm notice shasum`) und in den End-to-End-Tests (`npm tarball`).
+- Alle Jobs muessen dieselbe Pruefsumme melden wie das lokale Archiv. Sie steht
+  im Pack-Check (`npm notice shasum`) und in den End-to-End-Tests
+  (`npm tarball`). Bis 0.3.0 wich der Windows-Job ab, weil sein Checkout
+  Windows-Zeilenenden hatte; seitdem legt `.gitattributes` LF fest.
 - Aus dem sauberen, geprueften Release-Checkout veroeffentlichen. Der Checkout
   muss ein gewoehnlicher Klon sein (`.git` ist ein Verzeichnis), sonst traegt
   npm keinen `gitHead` ein:

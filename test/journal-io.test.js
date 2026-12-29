@@ -118,6 +118,55 @@ test("a failed directory flush on first open or retry cannot confirm a store", {
   recovered.close();
 });
 
+// What the system answers where directories cannot be flushed: some network
+// drives and shared folders of virtual machines.
+const UNSUPPORTED = [
+  ["fsync", "EINVAL"],
+  ["fsync", "EBADF"],
+  ["fsync", "ENOTSUP"],
+  ["fsync", "EOPNOTSUPP"],
+  ["fsync", "ENOSYS"],
+  ["open", "EISDIR"],
+  ["open", "EACCES"],
+  ["open", "EPERM"],
+];
+for (const [call, code] of UNSUPPORTED) {
+  test(`a file system that cannot flush directories (${call}: ${code}) does not stop the queue`, { skip: process.platform === "win32" }, async (t) => {
+    const dir = path.join(tempDir(t), "store", "queue");
+    const refuse = () => {
+      throw Object.assign(new Error(`${code}: simulated`), { code });
+    };
+    const disk = trackedDisk((file, isDir) => isDir && call === "fsync" && refuse());
+    const { openSync } = disk;
+    disk.openSync = (file, flags, ...rest) => {
+      if (call === "open" && flags === "r" && fs.statSync(file).isDirectory()) {
+        refuse();
+      }
+      return openSync(file, flags, ...rest);
+    };
+    const warnings = [];
+    const errors = [];
+    const options = { fs: disk, segmentBytes: 100, syncDelay: 0, onWarn: (info) => warnings.push(info), onError: (err) => errors.push(err) };
+    const journal = new Journal(dir, options);
+    journal.open();
+    for (let i = 1; i <= 4; i += 1) {
+      journal.enqueue(Buffer.alloc(80, i));
+    }
+    assert.ok(segmentFiles(dir).length > 1, "new segments are created");
+    await new Promise((resolve, reject) => {
+      journal.sync((err) => (err ? reject(err) : resolve()));
+    });
+    assert.equal(journal.read().payload[0], 1);
+    journal.checkpoint();
+    journal.close();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(warnings, [{ code: "directory-sync", dir, error: `${code}: simulated` }], "one warning, however many directories");
+    const reopened = new Journal(dir, options);
+    assert.equal(reopened.open().messages, 3);
+    reopened.close();
+  });
+}
+
 test("failed directory or file fsync during rotation preserves the previous segment", (t) => {
   const dir = tempDir(t);
   let fail = "";
