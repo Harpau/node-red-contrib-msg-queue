@@ -1,0 +1,360 @@
+[
+  {
+    "id": "feed000000000000",
+    "type": "tab",
+    "label": "verify",
+    "disabled": false,
+    "info": "Scaffolding of the verify-msg-queue skill. Not part of the package."
+  },
+  {
+    "id": "feed000000000010",
+    "type": "inject",
+    "z": "feed000000000000",
+    "name": "store 1-5",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 150,
+    "y": 60,
+    "wires": [
+      [
+        "feed000000000020"
+      ]
+    ],
+    "payload": "[1,2,3,4,5]",
+    "payloadType": "json"
+  },
+  {
+    "id": "feed000000000020",
+    "type": "split",
+    "z": "feed000000000000",
+    "name": "one by one",
+    "splt": "\\n",
+    "spltType": "str",
+    "arraySplt": 1,
+    "arraySpltType": "len",
+    "stream": false,
+    "addname": "",
+    "property": "payload",
+    "x": 340,
+    "y": 60,
+    "wires": [
+      [
+        "feed000000000001"
+      ]
+    ]
+  },
+  {
+    "id": "feed000000000011",
+    "type": "inject",
+    "z": "feed000000000000",
+    "name": "store 6",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 150,
+    "y": 100,
+    "wires": [
+      [
+        "feed000000000001"
+      ]
+    ],
+    "payload": "6",
+    "payloadType": "num"
+  },
+  {
+    "id": "feed000000000001",
+    "type": "msg-queue",
+    "z": "feed000000000000",
+    "name": "vq",
+    "x": 530,
+    "y": 80,
+    "wires": [
+      [
+        "feed000000000002"
+      ]
+    ]
+  },
+  {
+    "id": "feed000000000002",
+    "type": "debug",
+    "z": "feed000000000000",
+    "name": "out",
+    "active": true,
+    "tosidebar": true,
+    "console": true,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 720,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "feed000000000012",
+    "type": "inject",
+    "z": "feed000000000000",
+    "name": "set 3",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 150,
+    "y": 180,
+    "wires": [
+      [
+        "feed000000000030"
+      ]
+    ],
+    "payload": "3",
+    "payloadType": "num"
+  },
+  {
+    "id": "feed000000000013",
+    "type": "inject",
+    "z": "feed000000000000",
+    "name": "set 0",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 150,
+    "y": 220,
+    "wires": [
+      [
+        "feed000000000030"
+      ]
+    ],
+    "payload": "0",
+    "payloadType": "num"
+  },
+  {
+    "id": "feed000000000014",
+    "type": "inject",
+    "z": "feed000000000000",
+    "name": "set five",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 150,
+    "y": 260,
+    "wires": [
+      [
+        "feed000000000030"
+      ]
+    ],
+    "payload": "five",
+    "payloadType": "str"
+  },
+  {
+    "id": "feed000000000015",
+    "type": "inject",
+    "z": "feed000000000000",
+    "name": "reset",
+    "props": [
+      {
+        "p": "reset",
+        "v": "false",
+        "vt": "bool"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 150,
+    "y": 300,
+    "wires": [
+      [
+        "feed000000000030"
+      ]
+    ]
+  },
+  {
+    "id": "feed000000000030",
+    "type": "msg-queue control",
+    "z": "feed000000000000",
+    "name": "ctl set",
+    "queue": "feed000000000001",
+    "count": "",
+    "countType": "payload",
+    "mode": "set",
+    "x": 430,
+    "y": 240,
+    "wires": []
+  },
+  {
+    "id": "feed000000000016",
+    "type": "inject",
+    "z": "feed000000000000",
+    "name": "add 2",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 150,
+    "y": 360,
+    "wires": [
+      [
+        "feed000000000031"
+      ]
+    ],
+    "payload": "2",
+    "payloadType": "num"
+  },
+  {
+    "id": "feed000000000017",
+    "type": "inject",
+    "z": "feed000000000000",
+    "name": "add 0",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 150,
+    "y": 400,
+    "wires": [
+      [
+        "feed000000000031"
+      ]
+    ],
+    "payload": "0",
+    "payloadType": "num"
+  },
+  {
+    "id": "feed000000000031",
+    "type": "msg-queue control",
+    "z": "feed000000000000",
+    "name": "ctl add",
+    "queue": "feed000000000001",
+    "count": "",
+    "countType": "payload",
+    "mode": "add",
+    "x": 430,
+    "y": 380,
+    "wires": []
+  },
+  {
+    "id": "feed000000000018",
+    "type": "inject",
+    "z": "feed000000000000",
+    "name": "done job with reset",
+    "props": [
+      {
+        "p": "payload",
+        "v": "99",
+        "vt": "num"
+      },
+      {
+        "p": "reset",
+        "v": "true",
+        "vt": "bool"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 150,
+    "y": 460,
+    "wires": [
+      [
+        "feed000000000032"
+      ]
+    ]
+  },
+  {
+    "id": "feed000000000032",
+    "type": "msg-queue control",
+    "z": "feed000000000000",
+    "name": "ctl fixed 1",
+    "queue": "feed000000000001",
+    "count": "1",
+    "countType": "num",
+    "mode": "set",
+    "x": 430,
+    "y": 460,
+    "wires": []
+  },
+  {
+    "id": "feed000000000040",
+    "type": "catch",
+    "z": "feed000000000000",
+    "name": "any error",
+    "scope": null,
+    "uncaught": false,
+    "x": 530,
+    "y": 180,
+    "wires": [
+      [
+        "feed000000000041"
+      ]
+    ]
+  },
+  {
+    "id": "feed000000000041",
+    "type": "debug",
+    "z": "feed000000000000",
+    "name": "caught",
+    "active": true,
+    "tosidebar": true,
+    "console": true,
+    "tostatus": false,
+    "complete": "error.message",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 720,
+    "y": 180,
+    "wires": []
+  }
+]
